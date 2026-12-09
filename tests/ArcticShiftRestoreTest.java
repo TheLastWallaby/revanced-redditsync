@@ -7,7 +7,6 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -111,7 +110,6 @@ public final class ArcticShiftRestoreTest {
         notice();
         adapt();
         postIds();
-        postOffered();
         adaptPost();
         preview();
         postValues();
@@ -163,7 +161,7 @@ public final class ArcticShiftRestoreTest {
                 ArcticShiftRestore.url("k0cydtb"), "the only URL requested");
     }
 
-    /** Reddit's own removal notice, which Sync's comment sheet now also offers Restore for. */
+    /** Reddit's own removal notice, which an archived copy that is only the notice does not restore. */
     private static void notice() {
         for (String text : new String[] {"[ Removed by Reddit ]", "[Removed by Reddit]", "[removed by reddit]", " [ Removed by Reddit ] ",
                 "[ Removed by Reddit on account of violating the content policy. ]",
@@ -410,16 +408,6 @@ public final class ArcticShiftRestoreTest {
                 ArcticShiftRestore.postUrl("1abcdef"), "the only post URL requested");
     }
 
-    private static void postOffered() {
-        String[][] offered = {{"[deleted]", "[deleted]"}, {"[deleted]", ""}, {"[deleted]", null}, {"[removed]", "text"},
-            {"someone", "[removed]"}, {"someone", " [Deleted] "}, {"someone", "[ Removed by Reddit ]"},
-            {"someone", "[ Removed by Reddit on account of violating the content policy. ]"}, {null, "[deleted]"}};
-        for (String[] post : offered) check(ArcticShiftRestore.postOffered(post[0], post[1]), "offered for " + Arrays.toString(post));
-        String[][] ordinary = {{"someone", "text"}, {"someone", ""}, {"someone", null}, {null, null}, {"", ""},
-            {"someone", "quoting [deleted]"}, {"someone", "[ Removed by Reddit ] and more"}, {"deleted", "removed"}};
-        for (String[] post : ordinary) check(!ArcticShiftRestore.postOffered(post[0], post[1]), "not offered for " + Arrays.toString(post));
-    }
-
     private static void adaptPost() {
         ArcticShiftRestore.ArchivedPost post = ArcticShiftRestore.adaptPost("1abcdef",
                 "{\"data\":[{\"author\":\"x\",\"id\":\"zzz\",\"selftext\":\"other\"},"
@@ -610,13 +598,14 @@ public final class ArcticShiftRestoreTest {
     private static void offerPost() {
         FakeSync sync = new FakeSync();
         ArcticShiftRestore.platform = sync;
-        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", "[deleted]", "[deleted]", 2);
-        equal(List.of("Restore post"), sync.rows, "row for a deleted post");
-        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", "someone", "ordinary", 2);
-        ArcticShiftRestore.offerPost("sheet", "share", "k0cydtb", "[deleted]", "[deleted]", 11);
-        ArcticShiftRestore.offerPost(null, "share", "1abcdef", "[deleted]", "[deleted]", 2);
-        ArcticShiftRestore.offerPost("sheet", null, "1abcdef", "[deleted]", "[deleted]", 2);
-        equal(1, sync.rows.size(), "no row for an ordinary post, a comment, or a missing sheet or anchor");
+        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", 2);
+        equal(List.of("Restore post"), sync.rows, "row for a self post");
+        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", 1);
+        equal(List.of("Restore post", "Restore post"), sync.rows, "row for a link or image post");
+        ArcticShiftRestore.offerPost("sheet", "share", "k0cydtb", 11);
+        ArcticShiftRestore.offerPost(null, "share", "1abcdef", 2);
+        ArcticShiftRestore.offerPost("sheet", null, "1abcdef", 2);
+        equal(2, sync.rows.size(), "no row for a comment, or a missing sheet or anchor");
 
         answer = json(200, "{\"data\":[{\"author\":\"a\",\"id\":\"1abcdef\",\"selftext\":\"t\"}]}");
         SEEN.clear();
@@ -633,7 +622,7 @@ public final class ArcticShiftRestoreTest {
 
         sync.rowThrows = true;
         int before = sync.rows.size();
-        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", "[deleted]", "[deleted]", 2);
+        ArcticShiftRestore.offerPost("sheet", "share", "1abcdef", 2);
         equal(before, sync.rows.size(), "a failing row is contained, so Sync's sheet still opens");
     }
 

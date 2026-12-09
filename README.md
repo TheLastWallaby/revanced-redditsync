@@ -2253,6 +2253,31 @@ New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
   tested a local build (0.7.9-alpha.1) on a phone and reported "Looks good";
   no per-check results were given.
 
+Changed since v0.7.9 (not in a release yet):
+
+- **Sync: restore comments from Arctic Shift** and **Sync: restore posts from
+  Arctic Shift** now always offer their action. **Restore comment** is in the ⋯
+  More sheet of every comment, and **Restore post** (above Share) in the options
+  sheet of every post, not only ones whose author or text is `[deleted]` or
+  `[removed]` or Reddit's `[ Removed by Reddit ]` notice. Arctic Shift keeps
+  the copy it saved seconds after posting, so on a live comment or post the
+  action shows that first-saved author and text, for example the text before
+  an edit; reload the thread to see Reddit's current version again. A comment
+  shown in the post sheet still gets **Restore comment**, not **Restore post**.
+  The request, privacy, limits and outcomes are unchanged: only the ID is sent,
+  and **the restored text comes from that third-party archive, not Reddit**.
+
+  The comment sheet's author check (`CommentMoreDialogBottomSheet.A4`) is now
+  overridden for this item only, as Sync Ultra and the retired server switch
+  already were, so Sync's other items keep their own checks. The post sheet
+  passes only the post's ID and type to `ArcticShiftRestore.offerPost`.
+  `ArcticShiftRestorePatchTest` and `ArcticShiftPostRestorePatchTest` now check
+  the row for ordinary, edited, deleted and removed comments and posts (never
+  for a comment in the post sheet), with Sync's other rows unchanged, and
+  restore a live post's archived text; both pass on Sync's real methods with
+  the stock APK, and `PatchInteractionTest` applies all 37 patches in both name
+  orders. Not checked on a phone.
+
 Version 0.6 treats an ID as completed with no available comment only when both
 routes return HTTP 200, identify the expected post, and contain genuinely empty
 comment listings. A more marker, unrelated comment, wrong post, unknown shape,
