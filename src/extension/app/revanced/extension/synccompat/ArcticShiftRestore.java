@@ -37,15 +37,13 @@ import org.json.JSONObject;
  * {@code {"data":[{"id","author","body"}]}}, so the request is sent here and the checked answer is
  * handed to Sync's own {@code parseNetworkResponse}, which stores the author and text.
  *
- * <p>Sync offers the action when the author is {@code [deleted]} or {@code [removed]}; the patch also
- * offers it when the text is Reddit's own removal notice ({@link #removedByReddit}), where Reddit
- * keeps the author. Arctic Shift saves comments seconds after they are posted, so a comment Reddit
- * removed later usually still has its original text there; one removed at once is archived as the
- * notice and counts as not archived.
+ * <p>Sync offered the action only when the author is {@code [deleted]} or {@code [removed]}; the patch
+ * offers it on every comment. Arctic Shift saves comments seconds after they are posted, so a comment
+ * deleted, edited or removed by Reddit later usually still has its original text there; one removed at
+ * once is archived as Reddit's notice ({@link #removedByReddit}) and counts as not archived.
  *
  * <p>Posts: Sync's post options sheet ({@code PostMoreBottomSheetFragment}) gets a "Restore post" row
- * for a post whose author or text is {@code [deleted]} or {@code [removed]}, or whose text is Reddit's
- * removal notice ({@link #offerPost}). Arctic Shift's {@code /api/posts/ids} supplies the author,
+ * for every post ({@link #offerPost}). Arctic Shift's {@code /api/posts/ids} supplies the author,
  * title and selftext, stored in the post's own row the way Sync's "Translate text" stores a translated
  * post: {@code selftext_raw} and {@code selftext_processed} through Sync's own text processing, plus
  * the list preview Sync's post parser derives from them ({@link #preview}), the author, and the title
@@ -157,24 +155,20 @@ public final class ArcticShiftRestore {
         }
     }
 
-    /**
-     * Whether a comment's text is Reddit's own removal notice. Called while Sync builds the comment
-     * options sheet, with the comment's raw text ({@code Post.o()}), when its author is not
-     * {@code [deleted]} or {@code [removed]}.
-     */
-    public static boolean removedByReddit(String body) {
+    /** Whether a text is Reddit's own removal notice, which is never restored as archived text. */
+    static boolean removedByReddit(String body) {
         return body != null && REMOVED_BY_REDDIT.matcher(body.trim()).matches();
     }
 
     /**
      * Adds "Restore post" to Sync's post options sheet. Called once Sync has built the sheet
      * ({@code PostMoreBottomSheetFragment.o2}), with the sheet, its Share row, and the post's ID
-     * ({@code Post.U()}), author ({@code Post.e()}), selftext ({@code Post.N0()}) and type
-     * ({@code Post.Y0()}). Any failure leaves the sheet as Sync built it.
+     * ({@code Post.U()}) and type ({@code Post.Y0()}). Every post is offered the row; a comment shown
+     * in this sheet is not (it has Restore comment). Any failure leaves the sheet as Sync built it.
      */
-    public static void offerPost(Object sheet, Object anchor, String syncId, String author, String selftext, int type) {
+    public static void offerPost(Object sheet, Object anchor, String syncId, int type) {
         try {
-            if (sheet == null || anchor == null || type == COMMENT_TYPE || !postOffered(author, selftext)) return;
+            if (sheet == null || anchor == null || type == COMMENT_TYPE) return;
             platform.addRow(anchor, RESTORE_POST, () -> {
                 try {
                     platform.dismiss(sheet);
@@ -186,11 +180,6 @@ public final class ArcticShiftRestore {
         } catch (RuntimeException | LinkageError ignored) {
             // Sync's own rows are already in place.
         }
-    }
-
-    /** Whether the post sheet offers "Restore post": a deleted or removed author or text, or Reddit's notice. */
-    static boolean postOffered(String author, String selftext) {
-        return marker(author) || marker(selftext) || removedByReddit(selftext);
     }
 
     /** The tapped "Restore post": asks the archive in the background and stores what it has. */
