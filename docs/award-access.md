@@ -10,6 +10,12 @@ content. That is evidence against interpreting those fields as complete.
 
 ## Reading a thread
 
+These cases apply once the sheet opens. Sync first checks the listing's
+`total_awards_received` and hides the entry point unless it is positive.
+That [prevented phone testers](../README.md#awards-sheet-and-gallery-fallback-without-apiinfo-issue-48)
+from reaching the sheet. A missing or zero listing count therefore says
+nothing about what a subsequent thread lookup would return.
+
 For a post, match the requested `t3_` fullname in the first listing. For a
 comment, require its parent post and match the requested `t1_` in the second
 listing. Never substitute the parent's awards for a missing comment. Both
