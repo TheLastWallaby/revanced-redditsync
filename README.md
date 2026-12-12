@@ -12,6 +12,13 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Unreleased toolbar fix
+
+**Sync: fix toolbar menu crashes** is selectable and enabled by default. When
+Sync detaches a top menu from its bottom sheet behavior, Material uses its
+existing view tint fallback. Attached sheets keep their normal appearance.
+Test Sort and More in feeds and comments with both menu positions.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
