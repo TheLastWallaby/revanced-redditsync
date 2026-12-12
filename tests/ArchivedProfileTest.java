@@ -348,7 +348,7 @@ public final class ArchivedProfileTest {
         ArchivedProfile.accountChanged("syntheticA");
         equal(ArchivedProfile.SHOW_ARCHIVE, ArchivedProfile.archiveRow(USER), "switching back starts fresh");
 
-        for (boolean account : List.of(true, false)) {
+        for (String action : List.of("account", "profile", "cancel")) {
             ArchivedProfile.section(USER, ArchivedProfile.SHOW_ARCHIVE);
             TOASTS.clear();
             SEEN.clear();
@@ -359,11 +359,14 @@ public final class ArchivedProfileTest {
                 release.await();
                 ARCHIVE.send(exchange);
             };
+            var request = new com.android.volley.toolbox.StringRequest(OVERVIEW, null, null);
+            ArchivedProfile.begin(request, OVERVIEW);
             var result = java.util.concurrent.CompletableFuture.supplyAsync(() ->
-                    ArchivedProfile.response(OVERVIEW, reddit(VISIBLE)));
+                    ArchivedProfile.manualResponse(request, OVERVIEW, reddit(VISIBLE)));
             try {
                 check(started.await(3, java.util.concurrent.TimeUnit.SECONDS), "archive request started");
-                if (account) ArchivedProfile.accountChanged("syntheticB");
+                if (action.equals("cancel")) request.cancel();
+                else if (action.equals("account")) ArchivedProfile.accountChanged("syntheticB");
                 else ArchivedProfile.response(OVERVIEW.replace(USER, "Different"), reddit(VISIBLE));
             } finally { release.countDown(); }
             check(result.get() == null, "cancel obsolete results");

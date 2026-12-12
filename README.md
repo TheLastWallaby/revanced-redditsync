@@ -12,9 +12,11 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
-## Manual-only Arctic Shift profile history (#136)
+## Unreleased manual-only Arctic Shift profile history (#136)
 
-Choose the two profile patches independently when patching stock Sync.
+This option requires the PR bundle. Released versions through v0.7.10
+enable automatic fallback whenever on-demand history is selected.
+With this change, choose the two profile patches independently when patching stock Sync.
 Both remain enabled by default.
 
 | On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
@@ -2226,7 +2228,9 @@ New in [v0.7.8](#v078-chats-without-a-subject-and-restoring-deleted-posts):
 
 New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
 
-- **Sync: show profile history from Arctic Shift on demand**, on by default. The separate automatic patch only steps in when Reddit shows a profile tab with
+- **Sync: show profile history from Arctic Shift on demand**, on by default;
+  in v0.7.9 and v0.7.10 it requires **Sync: show hidden profile history from
+  Arctic Shift**. That automatic patch only steps in when Reddit shows a profile tab with
   nothing at all. Reddit also lets users hide only some of their posts and
   comments (for example everything in chosen communities), and then the tabs
   show the rest and nothing says items are missing.

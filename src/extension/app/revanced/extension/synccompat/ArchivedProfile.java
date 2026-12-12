@@ -177,6 +177,11 @@ public final class ArchivedProfile {
         return response(null, url, reddit);
     }
 
+    private static boolean obsolete(View current, Object request) {
+        return current != active || (request instanceof com.android.volley.Request
+                && ((com.android.volley.Request<?>) request).isCanceled());
+    }
+
     private static synchronized void announce(View owner, String message) {
         // The platform captures active while we hold the account/selection lock.
         if (owner == active) platform.toast(message);
@@ -196,15 +201,15 @@ public final class ArchivedProfile {
             View current = owner(request, url);
             Listing listing = listing(url);
             if (listing == null || reddit == null || reddit.statusCode != 200) return reddit;
-            if (current == null || current != active) return null;
+            if (current == null || obsolete(current, request)) return null;
             boolean requested = current.requested;
             if (!requested && (!automatic || !empty(reddit.data))) return reddit;
             byte[] page;
             try {
-                page = page(listing, current);
-                if (current != active) return null;
+                page = page(listing, current, request);
+                if (obsolete(current, request)) return null;
             } catch (IOException | RuntimeException unreachable) {
-                if (current != active) return null;
+                if (obsolete(current, request)) return null;
                 announce(current, listing.after == null ? UNAVAILABLE : NO_MORE);
                 // A later page of a requested archive ends the list rather than go on with Reddit's items.
                 return requested && listing.after != null ? nothing(reddit) : reddit;
@@ -355,7 +360,7 @@ public final class ArchivedProfile {
      * The archived page as Reddit listing JSON, or null when the archive has nothing for it (no
      * items, or a paging item it cannot date). Unreachable archives and bad answers throw.
      */
-    private static byte[] page(Listing listing, View current) throws IOException {
+    private static byte[] page(Listing listing, View current, Object request) throws IOException {
         Long boundary = null;
         if (listing.after != null) {
             boundary = created(listing.after, current);
@@ -369,9 +374,9 @@ public final class ArchivedProfile {
         }
         List<Item> items = new ArrayList<>();
         boolean more = false;
-        if (current != active) return null;
+        if (obsolete(current, request)) return null;
         if (listing.section != Section.COMMENTS) more |= search(POSTS, "t3", listing, boundary, served, items);
-        if (current != active) return null;
+        if (obsolete(current, request)) return null;
         if (listing.section != Section.SUBMITTED) more |= search(COMMENTS, "t1", listing, boundary, served, items);
         Collections.sort(items, (a, b) -> Long.compare(b.created, a.created));
         List<Item> page = new ArrayList<>();

@@ -86,7 +86,7 @@ public final class ArchivedProfileOnDemandPatchTest {
 
     private static final List<String> TOASTS = new ArrayList<>();
 
-    private static final class Sync {
+    static final class Sync {
         final BytecodePatchContext context;
         final DexRunner run;
         String user = USER;
