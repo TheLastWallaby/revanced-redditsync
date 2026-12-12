@@ -81,7 +81,9 @@ public final class ToolbarMenuPatchTest {
             try {
                 patch.getApply$patcher().invoke(ctx, resources);
                 throw new AssertionError("duplicate guard");
-            } catch (PatchException expected) { check(expected.getMessage().contains("toolbar sheet"), "duplicate"); }
+            } catch (Exception expected) {
+                check(expected instanceof PatchException && expected.getMessage().contains("toolbar sheet"), "duplicate");
+            }
             System.out.println("PASS: " + checks + " toolbar menu checks (executed patched constructor model)");
         } finally {
             try (var paths = Files.walk(tmp)) {
