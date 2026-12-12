@@ -48,6 +48,8 @@ public final class RetiredMediaPatchTest {
 
     /** Retired-host links; true where stock Sync sends the tap to a viewer or resolver, not the browser. */
     private static final Object[][] DEAD = {
+        {"https://gfycat.com/foo", true}, {"https://thumbs.gfycat.com/SomeClip-poster.jpg", true},
+        {"https://giant.gfycat.com/Unknown.gif", true}, {"https://gfycat.com/Clip?x=1#frag", true},
         {"https://vid.me/abc12", true}, {"HTTP://VID.ME/Abc12", true}, {"https://m.vid.me/abc12", true},
         {"https://www.vid.me/abc12?autoplay=1#t=3", true}, {"vid.me/abc12", true},
         {"https://sli.mg/AbCd", true}, {"https://i.sli.mg/AbCd.gif", true}, {"http://www.SLI.MG/AbCd", true},
@@ -66,7 +68,7 @@ public final class RetiredMediaPatchTest {
         {"https://www.redgifs.com/watch/joyfulwhitebird", "RedGifs"}, {"https://giphy.com/gifs/abc-123", "image viewer"},
         {"https://media.giphy.com/media/abc/giphy.gif", "image viewer"}, {"https://i.redd.it/abc.jpg", "image viewer"},
         {"https://v.redd.it/abc123", "Reddit video"}, {"https://www.youtube.com/watch?v=aqz-KE-bpKQ", "YouTube"},
-        {"https://youtu.be/aqz-KE-bpKQ", "YouTube"}, {"https://gfycat.com/foo", "Gfycat"},
+        {"https://youtu.be/aqz-KE-bpKQ", "YouTube"},
         {"https://streamable.com/abc", "Streamable"}, {"https://64.media.tumblr.com/abc/s640x960/a.jpg", "image viewer"},
         {"https://example.com/article", "browser https://example.com/article"},
         {"https://www.deviantart.com/artist/gallery/123", "browser https://www.deviantart.com/artist/gallery/123"},
@@ -98,7 +100,7 @@ public final class RetiredMediaPatchTest {
                 if ((Boolean) row[1]) check(!stockRoute.startsWith("browser"), "stock Sync sends " + link + " to a viewer, got " + stockRoute);
                 else equal(browser, stockRoute, "stock Sync already opens " + link + " in the browser");
                 equal(browser, route(patched, link), "patched Sync opens the original link " + link);
-                for (String classifier : new String[] {"H", "z", "e", "C", "j"})
+                for (String classifier : new String[] {"H", "z", "e", "C", "h", "j"})
                     equal(0, patched.call(TYPES, classifier, link), "patched y7.c." + classifier + " " + link);
                 equal(3, patched.call("Lc8/e;", "h", post(link), 3), "patched link post type " + link);
                 equal(link, patched.call("Lc8/a;", "b", link, ""), "patched image URL keeps " + link);
@@ -116,7 +118,7 @@ public final class RetiredMediaPatchTest {
                 String expected = row[1];
                 equal(expected, route(stock, link), "stock route " + link);
                 equal(expected, route(patched, link), "patched route " + link);
-                for (String classifier : new String[] {"H", "z", "e", "C", "j"})
+                for (String classifier : new String[] {"H", "z", "e", "C", "h", "j"})
                     equal(stock.call(TYPES, classifier, link), patched.call(TYPES, classifier, link), "y7.c." + classifier + " unchanged " + link);
                 equal(stock.call("Lc8/e;", "h", post(link), 3), patched.call("Lc8/e;", "h", post(link), 3), "post type unchanged " + link);
                 equal(stock.call("Lc8/a;", "b", link, ""), patched.call("Lc8/a;", "b", link, ""), "image URL unchanged " + link);
@@ -142,6 +144,7 @@ public final class RetiredMediaPatchTest {
                 catch (MalformedURLException expected) { check(true, "no network scheme in " + url); }
             }
 
+            gfycat(stock, patched);
             rejections(source, scratch);
 
             System.out.println("PASS: " + checks + " retired media host patch checks (" + DEAD.length + " retired links, "
@@ -154,6 +157,34 @@ public final class RetiredMediaPatchTest {
         }
     }
 
+    private static void gfycat(DexRunner stock, DexRunner patched) throws Exception {
+        String resolver = "Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/GrabGfycatRequest;";
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var hits = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/", exchange -> {
+            hits.incrementAndGet();
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            for (DexRunner runner : List.of(stock, patched)) {
+                hits.set(0);
+                for (String link : List.of("https://gfycat.com/Clip", "https://gfycat.com/Unknown",
+                        "https://notgfycat.com/Clip", "https://gfycat.com:bad/Clip")) {
+                    if (runner == patched) equal(0, runner.call(TYPES, "h", link), "no retired resolver for " + link);
+                    // Exercise a cached viewer's direct lookup even when classification was skipped.
+                    String target = (String) runner.call(resolver, "a", link);
+                    if (target.startsWith("https://api.gfycat.com/")) {
+                        var local = new URL("http", "127.0.0.1", server.getAddress().getPort(), new URL(target).getPath());
+                        try (var response = local.openStream()) { response.read(); }
+                    } else equal("sync-compat-retired:gfycat", target, "non-network fallback");
+                }
+                equal(runner == stock ? 4 : 0, hits.get(), "loopback resolver requests");
+            }
+        } finally { server.stop(0); }
+    }
+
     // ---- Hook structure ----
 
     private static void hooks(BytecodePatchContext context, Map<String, List<String>> before) {
@@ -163,7 +194,7 @@ public final class RetiredMediaPatchTest {
             List<String> stock = before.get(name), now = keys(m);
             List<Instruction> code = code(m);
             int p0 = m.getImplementation().getRegisterCount() - m.getParameterTypes().size() - (isStatic(m) ? 0 : 1);
-            if (name.startsWith(TYPES) && "HzeC".contains(m.getName())) {
+            if (name.startsWith(TYPES) && "HzeCh".contains(m.getName())) {
                 equal(List.of("registers=" + m.getImplementation().getRegisterCount(), "CONST_4:", "RETURN:"), now, name + " returns false");
                 equal(0, ((NarrowLiteralInstruction) code.get(0)).getNarrowLiteral(), name + " false");
             } else if (name.contains("-><init>(")) {
@@ -187,7 +218,7 @@ public final class RetiredMediaPatchTest {
                         name + " falls through to Sync's first instruction");
             }
         }
-        equal(10, methods.size(), "edited methods");
+        equal(11, methods.size(), "edited methods");
     }
 
     private static void rejections(File source, Path scratch) throws PatchException {
@@ -222,7 +253,7 @@ public final class RetiredMediaPatchTest {
     /** The ten methods the patch edits. */
     private static List<MutableMethod> edited(BytecodePatchContext context) {
         List<MutableMethod> result = new ArrayList<>();
-        for (String name : new String[] {"H", "z", "e", "C", "j"}) result.add(method(context, TYPES, name, List.of(S)));
+        for (String name : new String[] {"H", "z", "e", "C", "h", "j"}) result.add(method(context, TYPES, name, List.of(S)));
         result.add(method(context, "Lc8/e;", "h", List.of("Lorg/json/JSONObject;", "I")));
         result.add(method(context, "Lc8/a;", "b", List.of(S, S)));
         for (String type : new String[] {"Lr8/a;", "Lr8/c;", "Lr8/j;"})
@@ -301,6 +332,7 @@ public final class RetiredMediaPatchTest {
 
     private static DexRunner runner(BytecodePatchContext context) {
         return new DexRunner(context, (ref, arguments) -> {
+            if (ref.equals("Ly7/a;->d(Ljava/lang/String;)Ljava/lang/String;")) return "Clip";
             if (ref.equals(REQUEST_INIT)) throw new RequestUrl((String) arguments[2]);
             return DexRunner.PASS;
         }, RETIRED);

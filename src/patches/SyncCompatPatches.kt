@@ -1822,7 +1822,7 @@ private val RETIRED_REQUESTS = listOf(
 
 val skipSyncRetiredMediaHosts = bytecodePatch(
     name = "Sync: skip retired media hosts",
-    description = "Show links to vid.me, sli.mg, Eroshare, picsarus, Tumblr posts and DeviantArt pages as ordinary link " +
+    description = "Show links to Gfycat, vid.me, sli.mg, Eroshare, picsarus, Tumblr posts and DeviantArt pages as ordinary link " +
         "cards that open the original URL, instead of sending them to the shut-down resolvers (or DeviantArt's plain-HTTP " +
         "oEmbed lookup) and failing.",
 ) {
@@ -1854,6 +1854,7 @@ val skipSyncRetiredMediaHosts = bytecodePatch(
         // Each classifier only routes to a shut-down resolver: vid.me (H), sli.mg (z), DeviantArt's
         // plain-HTTP oEmbed (e) and Tumblr's v2 blog API (C). All read the host with y7.c.a.
         val dead = mapOf(
+            "h" to listOf("gfycat.com"),
             "H" to listOf("vid.me", "https://vid.me/"),
             "z" to listOf("sli.mg", "https://sli.mg/"),
             "e" to listOf("deviantart.com", "/gallery/"),
@@ -1893,7 +1894,19 @@ val skipSyncRetiredMediaHosts = bytecodePatch(
             Triple(init, superCall, "const-string v${call.registerE}, \"$replacement\"")
         }
 
+        // Cached viewer items can reach the Gfycat resolver without reclassifying the link.
+        val gfycat = mutable(
+            "Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/GrabGfycatRequest;",
+            "GrabGfycatRequest.java"
+        ).method("a", string, "Ljava/lang/String;")
+        layout(gfycat.hasStrings("https://api.gfycat.com/v1/gfycats/") && gfycat.calls("Ly7/a;", "d"),
+            "Sync Gfycat request URL")
+
         // All layouts verified; edit.
+        gfycat.resetBody(2, """
+            const-string v0, "sync-compat-retired:gfycat"
+            return-object v0
+        """.trimIndent())
         for (classifier in dead) classifier.resetBody(classifier.implementation!!.registerCount, """
             const/4 v0, 0x0
             return v0

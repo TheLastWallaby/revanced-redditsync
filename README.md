@@ -12,6 +12,14 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Unreleased Gfycat fallback (#139)
+
+**Sync: skip retired media hosts** now keeps Gfycat posts as link cards.
+Tapping a link opens its original address in the browser, which may show
+an unavailable page. Sync skips Gfycat preview and resolver lookups.
+No verified mapping to replacement media was available. RedGifs links
+keep their own viewer.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
