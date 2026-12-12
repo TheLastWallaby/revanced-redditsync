@@ -13,7 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import app.revanced.extension.syncforreddit.CommentTransport;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONObject;
@@ -66,7 +66,7 @@ public final class SuggestedCommentSort {
     /** How long to wait before asking again after a failed lookup. */
     static long failedMs = 5 * 60_000L;
     static final int MAX_BYTES = 512 * 1024;
-    private static final int MAX_POSTS = 500;
+    private static final int MAX_ENTRIES = 500;
     private static final String BLANK = "blank";
 
     /** Reddit's comment sorts a subreddit or post can suggest, as its API names them. */
@@ -86,8 +86,9 @@ public final class SuggestedCommentSort {
         Known(String sort, long until) { this.sort = sort; this.until = until; }
     }
 
-    private static final Map<String, Known> subreddits = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    private static final Map<String, Known> subreddits = lru();
+    // Only active lookups have an entry. Never hold this monitor across network I/O.
+    private static final Set<String> pending = new HashSet<>();
     /** Each post's own suggested sort, as Sync parsed it ("" for none). */
     private static final Map<String, String> postSorts = lru();
     /** The sort added to each post's comments request. */
@@ -95,15 +96,14 @@ public final class SuggestedCommentSort {
 
     private SuggestedCommentSort() {}
 
-    private static Map<String, String> lru() {
-        return java.util.Collections.synchronizedMap(new LinkedHashMap<String, String>(64, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > MAX_POSTS; }
+    private static <T> Map<String, T> lru() {
+        return java.util.Collections.synchronizedMap(new LinkedHashMap<String, T>(64, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, T> eldest) { return size() > MAX_ENTRIES; }
         });
     }
 
     static void reset() {
         subreddits.clear();
-        locks.clear();
         postSorts.clear();
         sent.clear();
     }
@@ -221,26 +221,42 @@ public final class SuggestedCommentSort {
         Known known = known(subreddit);
         if (known != null) return known.sort;
         if (mainThread.current() || canceled(request)) return null;
-        Object lock = locks.get(key);
-        if (lock == null) {
-            Object made = new Object();
-            lock = locks.putIfAbsent(key, made);
-            if (lock == null) lock = made;
-        }
-        synchronized (lock) {
-            known = known(subreddit);
+        long deadline = now() + lookupMs;
+        synchronized (pending) {
+            while (pending.contains(key)) {
+                long left = deadline - now();
+                if (left <= 0 || canceled(request)) return null;
+                try {
+                    pending.wait(left);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            known = known(key);
             if (known != null) return known.sort;
+            if (canceled(request) || now() >= deadline) return null;
+            pending.add(key);
+        }
+        try {
             String sort;
             long keep;
             try {
-                sort = lookup(request, origin + "/r/" + subreddit + "/about.json?raw_json=1");
+                sort = lookup(request, origin + "/r/" + subreddit + "/about.json?raw_json=1", deadline);
+                if (sort == null) return null; // Deferred by quota or cancellation. Allow an immediate retry.
                 keep = knownMs;
-            } catch (Throwable failed) {
+            } catch (Exception failed) {
                 sort = "";
                 keep = failedMs;
             }
+            if (canceled(request)) return null;
             subreddits.put(key, new Known(sort, now() + keep));
             return sort;
+        } finally {
+            synchronized (pending) {
+                pending.remove(key);
+                pending.notifyAll();
+            }
         }
     }
 
@@ -253,13 +269,10 @@ public final class SuggestedCommentSort {
     }
 
     /** "" when the subreddit suggests no sort or is missing; throws when unknown (retried later). */
-    private static String lookup(Object request, String url) throws Exception {
-        long deadline = now() + lookupMs;
+    private static String lookup(Object request, String url, long deadline) throws Exception {
         HttpURLConnection connection = connections.open(url);
         try {
             connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(lookupMs);
-            connection.setReadTimeout(lookupMs);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/json");
             if (request instanceof com.android.volley.Request) {
@@ -270,8 +283,15 @@ public final class SuggestedCommentSort {
                         connection.setRequestProperty(header.getKey(), header.getValue());
                 }
             }
+            int remaining = (int) (deadline - now());
+            if (remaining <= 0 || canceled(request) || CommentTransport.takeTurn() > 0) return null;
+            connection.setConnectTimeout(remaining);
+            connection.setReadTimeout(remaining);
             connection.connect();
+            connection.setReadTimeout((int) Math.max(1, deadline - now()));
             int status = connection.getResponseCode();
+            CommentTransport.recordResponse(connection, status, url);
+            if (status == 429 || canceled(request)) return null;
             // Banned or missing: nothing to suggest. A private subreddit's 403 is retried later.
             if (status == 404) return "";
             if (status != 200 || connection.getContentLength() > MAX_BYTES) throw new IOException("HTTP " + status);

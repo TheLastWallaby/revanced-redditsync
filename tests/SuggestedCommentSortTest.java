@@ -27,6 +27,7 @@ public final class SuggestedCommentSortTest {
     private static final List<Map<String, List<String>>> HEADERS = new CopyOnWriteArrayList<>();
     private static volatile boolean main;
     private static volatile int delayMs;
+    private static final CountDownLatch arrived = new CountDownLatch(1), resume = new CountDownLatch(1);
 
     static void check(boolean condition, String message) {
         checks++;
@@ -68,6 +69,21 @@ public final class SuggestedCommentSortTest {
             int status = 200;
             String body;
             switch (sub) {
+                case "limited":
+                    status = 429;
+                    exchange.getResponseHeaders().add("Retry-After", "1");
+                    body = "{}";
+                    break;
+                case "quota":
+                    exchange.getResponseHeaders().add("X-Ratelimit-Remaining", "1");
+                    exchange.getResponseHeaders().add("X-Ratelimit-Reset", "1");
+                    body = about("new");
+                    break;
+                case "cancel":
+                    arrived.countDown();
+                    try { resume.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    body = about("new");
+                    break;
                 case "asknew": body = about("new"); break;
                 case "askqa": body = about("QA "); break;
                 case "plain": body = about(null); break;
@@ -88,7 +104,8 @@ public final class SuggestedCommentSortTest {
             try (OutputStream out = exchange.getResponseBody()) { out.write(bytes); }
             catch (java.io.IOException closed) { /* The client gave up (timeout test). */ }
         });
-        reddit.setExecutor(Executors.newCachedThreadPool());
+        ExecutorService handlers = Executors.newCachedThreadPool();
+        reddit.setExecutor(handlers);
         reddit.start();
         int port = reddit.getAddress().getPort();
         SuggestedCommentSort.Connections originalConnections = SuggestedCommentSort.connections;
@@ -110,6 +127,7 @@ public final class SuggestedCommentSortTest {
             threads();
             parser();
             loadMore();
+            lookupLimits();
             System.out.println("PASS: " + checks + " suggested comment sort checks (URLs, comment threads, lookups, "
                     + "caching, failures, threads, parser hook, load more)");
         } finally {
@@ -120,6 +138,7 @@ public final class SuggestedCommentSortTest {
             SuggestedCommentSort.knownMs = originalKnown;
             SuggestedCommentSort.reset();
             reddit.stop(0);
+            handlers.shutdownNow();
         }
     }
 
@@ -271,6 +290,53 @@ public final class SuggestedCommentSortTest {
         equal(url("AskNew", "o1") + "&sort=new", SuggestedCommentSort.commentsUrl("not a request", url("AskNew", "o1")),
                 "plain lookup still works");
         check(!HEADERS.get(0).containsKey("Authorization"), "nothing invented for a non-Volley caller");
+    }
+
+    static void lookupLimits() throws Exception {
+        reset();
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            String first = url("Cancel", "c1");
+            CommentsRequest canceled = new CommentsRequest(first);
+            Future<String> result = worker.submit(() -> SuggestedCommentSort.commentsUrl(canceled, first));
+            check(arrived.await(5, TimeUnit.SECONDS), "lookup reached server");
+            canceled.cancel();
+            resume.countDown();
+            equal(first, result.get(5, TimeUnit.SECONDS), "canceled lookup ignored");
+            equal(url("Cancel", "c2") + "&sort=new", sent(url("Cancel", "c2")), "fresh retry after cancellation");
+            equal(2, LOOKUPS.size(), "canceled answer not cached");
+        } finally {
+            resume.countDown();
+            worker.shutdownNow();
+        }
+        reset();
+        d9.d.remaining = 1;
+        d9.d.resetAt = System.currentTimeMillis() + 60000;
+        try {
+            equal(url("AskNew", "r1"), sent(url("AskNew", "r1")), "Sync quota reserve skips optional request");
+            equal(0, LOOKUPS.size(), "no lookup during Sync reserve");
+        } finally { d9.d.reset(); }
+        equal(url("AskNew", "r2") + "&sort=new", sent(url("AskNew", "r2")), "retry after Sync quota reset");
+        sent(url("Limited", "r3"));
+        equal(url("AskQa", "r4"), sent(url("AskQa", "r4")), "429 defers another subreddit");
+        equal(url("AskNew", "r5") + "&sort=new", sent(url("AskNew", "r5")), "cache still usable");
+        equal(2, LOOKUPS.size(), "backoff did not send another lookup");
+        Thread.sleep(1100);
+        equal(url("Quota", "r6") + "&sort=new", sent(url("Quota", "r6")), "backoff expired");
+        equal("1", d9.d.recorded.get(0).get("x-ratelimit-remaining"), "headers shared with Sync");
+        sent(url("AskQa", "r7"));
+        equal(3, LOOKUPS.size(), "low quota blocks subsequent subreddit lookup");
+
+        var pending = SuggestedCommentSort.class.getDeclaredField("pending");
+        pending.setAccessible(true);
+        check(((Set<?>) pending.get(null)).isEmpty(), "no retained lookup locks");
+        var field = SuggestedCommentSort.class.getDeclaredField("subreddits");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked") Map<String, Object> cache = (Map<String, Object>) field.get(null);
+        Object known = cache.get("quota");
+        for (int i = 0; i < 500; i++) cache.put("sub" + i, known);
+        equal(500, cache.size(), "bounded subreddit cache");
+        check(!cache.containsKey("quota"), "eldest answer evicted");
     }
 
     static void threads() throws Exception {
