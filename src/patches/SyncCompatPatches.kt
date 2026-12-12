@@ -48,7 +48,7 @@ internal fun MutableMethod.resetBody(registers: Int, code: String) {
     addInstructions(code)
 }
 
-private fun MutableClassDef.addOverride(name: String, returns: String, registers: Int, code: String) {
+internal fun MutableClassDef.addOverride(name: String, returns: String, registers: Int, code: String) {
     if (methods.any { it.name == name && it.parameterTypes.isEmpty() }) {
         throw PatchException("$type already overrides $name; select the supplied base APK, not a previously compatibility-patched copy.")
     }

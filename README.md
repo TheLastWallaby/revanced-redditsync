@@ -363,7 +363,7 @@ code 23033) is patched in one pass:
 | Fix /s/ links | on | Resolves Reddit share links |
 | Fix post thumbnails | on | Unescapes `&amp;` in thumbnail URLs |
 | Fix video downloads | on | Saves both the video and audio track |
-| Use /user/ endpoint | off | Uses `/user/` instead of `/u/` for profile requests |
+| Use /user/ endpoint | off | Uses /user/ for profiles and separates Volley cache keys for user info, subreddit info and Gold checks so concurrent requests cannot receive another parser's result. |
 
 The eighth, an on-by-default API fix for a third-party video host, is listed
 under [Included patches](#included-patches--cumulative-v079).
