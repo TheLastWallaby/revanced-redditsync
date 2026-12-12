@@ -36,7 +36,9 @@ ReVanced code is rejected. Releases before v0.7.0 used a ReVanced-prepared base.
    publishing unless every patch the bundle enables reports `succeeded` exactly
    once, and records them as `patches_succeeded` in `verification.json`. The APK
    verifier itself checks the APK's structure and identity, not patch success.
-7. Install that APK as an update and test the changed feature. Keep the previous
+7. Copy that APK to the owner's Google Drive (see "Delivering the APK through
+   Google Drive" below), install it on the phone as an update and test the
+   changed feature. Keep the previous
    working APK for recovery. Reporting a fix as device-tested still needs an
    actual phone test.
 8. After the user confirms the candidate works and stable publication is
@@ -176,9 +178,30 @@ keytool -list -v -keystore /private/path/sync.keystore -storetype BKS -storepass
   -providerclass org.bouncycastle.jce.provider.BouncyCastleProvider
 ```
 
-Give the APK to the owner privately (their own cloud drive, for example); it is
-too large for most chat attachments. Never commit it or attach it to a public
-release.
+Never commit the APK or attach it to a public release.
+
+### Delivering the APK through Google Drive
+
+Phone builds reach the owner through their Google Drive. This applies to every
+verified APK meant for the phone: local alpha builds, and candidate or stable APKs
+from the private builder (download the private release asset first).
+
+1. Confirm the build printed `All N patches succeeded` and `Personal APK verified`
+   (or, for a private build, check its patch-step logs and `verification.json`).
+2. Copy the APK, keeping the builder's file name
+   `Sync-v23.06.30-compat-v<VERSION>.apk`, into the `Sync APK` folder inside the
+   Google Drive for desktop `My Drive` folder on the owner's computer (for example
+   `~/My Drive/Sync APK/`). Drive for desktop uploads it in the background.
+3. Do not upload through the Drive API or a Drive connector: it refuses a file
+   this large (about 70 MB).
+4. Never overwrite or rename an existing APK in that folder. Earlier builds stay
+   there for recovery; a rebuild of the same version gets a new version number.
+5. Check that the copied file's size matches the build output, then give the
+   owner the Drive file name in the private handoff. Keep the Drive location and
+   any share link out of public PRs and release notes.
+
+If Google Drive for desktop is not available, say so and give the owner the local
+output path instead; it is too large for most chat attachments.
 
 ### Replacing the signing key
 
