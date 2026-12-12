@@ -3757,3 +3757,55 @@ val useSyncSubredditSuggestedCommentSort = bytecodePatch(
         """.trimIndent())
     }
 }
+
+// Sync's CustomBottomSheetDialogFragment.o2 clears the behavior for top menus.
+// Material still asks for it during inset dispatch. Use its existing tint path
+// when the sheet is detached, without changing BottomSheetBehavior for other users.
+val guardSyncToolbarMenus = bytecodePatch(
+    name = "Sync: fix toolbar menu crashes",
+    description = "Keep Sort and More menus usable when Sync detaches the bottom sheet behavior.",
+) {
+    compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
+    apply {
+        val sheet = "Lcom/google/android/material/bottomsheet/"
+        val callback = sheet + "BottomSheetDialog\$EdgeToEdgeCallback;"
+        val behavior = sheet + "BottomSheetBehavior;"
+        val view = "Landroid/view/View;"
+        val coordinator = "Landroidx/coordinatorlayout/widget/CoordinatorLayout"
+        val layoutParams = "Landroid/view/ViewGroup\$LayoutParams;"
+        val baseBehavior = "$coordinator\$c;"
+        val params = "$coordinator\$f;"
+        val clazz = classes.singleOrNull { it.type == callback && it.sourceFile == "BottomSheetDialog.java" }
+            ?: throw PatchException("Missing Sync 23033 edge-to-edge callback.")
+        val init = proxy(clazz).mutableClass.methods.singleOrNull {
+            it.name == "<init>" && it.parameterTypes == listOf(view, "Landroidx/core/view/n;")
+        } ?: throw PatchException("Unsupported edge-to-edge callback constructor.")
+        val body = init.implementation ?: throw PatchException("Missing edge-to-edge callback body.")
+        val code = body.instructions
+        val lookup = code.singleIndex("sheet behavior lookup") {
+            code[it].methodRef()?.toString() == "$behavior->n0($view)$behavior"
+        }
+        val tint = code.singleIndex("sheet tint fallback") {
+            code[it].methodRef()?.toString() == "Landroidx/core/view/h;->t($view)Landroid/content/res/ColorStateList;"
+        }
+        // p2 is free only after saving the insets. Reject a second installation or a changed layout.
+        layout(body.registerCount == 3 && lookup == 2 && tint > lookup &&
+            code[1].opcode == Opcode.IPUT_OBJECT && code[1].registerA() == 2 &&
+            (code[1] as ReferenceInstruction).reference.toString() == "$callback->b:Landroidx/core/view/n;" &&
+            (code[lookup] as? FiveRegisterInstruction)?.registerC == 1 &&
+            (code[tint] as? FiveRegisterInstruction)?.registerC == 1, "toolbar sheet")
+        init.addInstructionsWithLabels(lookup, """
+            invoke-virtual {p1}, $view->getLayoutParams()$layoutParams
+            move-result-object p2
+            instance-of p2, p2, $params
+            if-eqz p2, :tint
+            invoke-virtual {p1}, $view->getLayoutParams()$layoutParams
+            move-result-object p2
+            check-cast p2, $params
+            invoke-virtual {p2}, $params->f()$baseBehavior
+            move-result-object p2
+            instance-of p2, p2, $behavior
+            if-eqz p2, :tint
+        """.trimIndent(), ExternalLabel("tint", code[tint]))
+    }
+}
