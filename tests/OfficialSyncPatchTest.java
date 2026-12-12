@@ -137,6 +137,19 @@ public final class OfficialSyncPatchTest {
             check(!named(official, "Use /user/ endpoint").getUse(), "Use /user/ endpoint is off by default");
             equal(userBefore + 6, count(context, s -> s.endsWith("user/")), "six profile paths moved to /user/");
 
+            // Execute the generated overrides. Simulate the URL key inherited by all three GETs.
+            String gold = "https://example.invalid/user/test/about.json";
+            Set<String> keys = new HashSet<>();
+            keys.add(gold);
+            for (String owner : List.of("Ly8/c1;", "Ly8/y0;")) {
+                MutableMethod key = method(context, owner, "getCacheKey", 0);
+                DexRunner runner = new DexRunner(context, (ref, values) ->
+                        ref.equals("Lx8/a;->getCacheKey()Ljava/lang/String;") ? gold : DexRunner.PASS);
+                String value = (String) runner.run(key, new Object[]{new DexRunner.SyncObject(owner)});
+                check(value.endsWith(gold) && keys.add(value), owner + " isolates the parser and retains the URL");
+                equal(value, runner.run(key, new Object[]{new DexRunner.SyncObject(owner)}), "same parser still shares");
+            }
+
             // A second application of any official patch is rejected without edits.
             Map<String, List<String>> patched = snapshot(context);
             for (Patch patch : official) {

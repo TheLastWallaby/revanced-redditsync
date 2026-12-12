@@ -1,5 +1,5 @@
 .class public Ly8/c1;
-.super Ljava/lang/Object;
+.super Lx8/a;
 .source "OAuthUserInfoRequest.java"
 
 .method public static path()Ljava/lang/String;

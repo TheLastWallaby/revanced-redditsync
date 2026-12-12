@@ -343,6 +343,23 @@ val useUserEndpointPatch = bytecodePatch(
             layout(found.map { (m, i) -> m.code()[i].stringValue() } == strings, "Sync $source profile path")
             found
         }.flatten()
+        // Volley delivers one parsed response to all pending requests with the same key.
+        // After the rewrite these two cacheable parsers can share the Gold check's URL.
+        val cached = targets.map { it.first }.filter { it.type == "Ly8/c1;" || it.type == "Ly8/y0;" }
+        layout(cached.size == 2 && cached.all { clazz ->
+            clazz.superclass == "Lx8/a;" && clazz.methods.none { it.name == "getCacheKey" && it.parameterTypes.isEmpty() }
+        }, "Sync profile cache keys")
+        for (clazz in cached) {
+            val prefix = if (clazz.type == "Ly8/c1;") "user-info" else "subreddit-info"
+            clazz.addOverride("getCacheKey", "Ljava/lang/String;", 3, """
+                invoke-super {p0}, Lx8/a;->getCacheKey()Ljava/lang/String;
+                move-result-object v0
+                const-string v1, "sync:$prefix:"
+                invoke-virtual {v1, v0}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+                move-result-object v0
+                return-object v0
+            """.trimIndent())
+        }
         for ((method, index) in sites) {
             val insn = method.code()[index]
             method.replaceInstruction(index, "const-string v${insn.registerA()}, \"${insn.stringValue()!!.replace("u/", "user/")}\"")
