@@ -36,6 +36,10 @@ public final class RetiredMediaPatchTest {
     private static final String S = "Ljava/lang/String;";
     private static final String REQUEST_INIT = "Lcom/android/volley/Request;-><init>(ILjava/lang/String;Lcom/android/volley/Response$ErrorListener;)V";
     private static final String INIT_PARAMS = "Ljava/lang/String;Lcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;";
+    private static final String VIEWER = "Lcom/laurencedawson/reddit_sync/ui/fragments/ImageViewerFragment";
+    private static final String ERROR = VIEWER + "$a;";
+    private static final String GFYCAT = "Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/GrabGfycatRequest;";
+    private static final List<String> CLASSIFIERS = List.of("H", "z", "e", "C", "h", "j");
     private static int checks;
 
     private static void check(boolean condition, String message) {
@@ -100,7 +104,7 @@ public final class RetiredMediaPatchTest {
                 if ((Boolean) row[1]) check(!stockRoute.startsWith("browser"), "stock Sync sends " + link + " to a viewer, got " + stockRoute);
                 else equal(browser, stockRoute, "stock Sync already opens " + link + " in the browser");
                 equal(browser, route(patched, link), "patched Sync opens the original link " + link);
-                for (String classifier : new String[] {"H", "z", "e", "C", "h", "j"})
+                for (String classifier : CLASSIFIERS)
                     equal(0, patched.call(TYPES, classifier, link), "patched y7.c." + classifier + " " + link);
                 equal(3, patched.call("Lc8/e;", "h", post(link), 3), "patched link post type " + link);
                 equal(link, patched.call("Lc8/a;", "b", link, ""), "patched image URL keeps " + link);
@@ -118,7 +122,7 @@ public final class RetiredMediaPatchTest {
                 String expected = row[1];
                 equal(expected, route(stock, link), "stock route " + link);
                 equal(expected, route(patched, link), "patched route " + link);
-                for (String classifier : new String[] {"H", "z", "e", "C", "h", "j"})
+                for (String classifier : CLASSIFIERS)
                     equal(stock.call(TYPES, classifier, link), patched.call(TYPES, classifier, link), "y7.c." + classifier + " unchanged " + link);
                 equal(stock.call("Lc8/e;", "h", post(link), 3), patched.call("Lc8/e;", "h", post(link), 3), "post type unchanged " + link);
                 equal(stock.call("Lc8/a;", "b", link, ""), patched.call("Lc8/a;", "b", link, ""), "image URL unchanged " + link);
@@ -144,7 +148,7 @@ public final class RetiredMediaPatchTest {
                 catch (MalformedURLException expected) { check(true, "no network scheme in " + url); }
             }
 
-            gfycat(stock, patched);
+            gfycat(stockContext, patchedContext);
             rejections(source, scratch);
 
             System.out.println("PASS: " + checks + " retired media host patch checks (" + DEAD.length + " retired links, "
@@ -157,8 +161,25 @@ public final class RetiredMediaPatchTest {
         }
     }
 
-    private static void gfycat(DexRunner stock, DexRunner patched) throws Exception {
-        String resolver = "Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/GrabGfycatRequest;";
+    private static List<String> viewerFailure(BytecodePatchContext context, String link) {
+        List<String> events = new ArrayList<>();
+        var handler = new DexRunner.SyncObject(ERROR);
+        handler.fields.put("a", link);
+        handler.fields.put("b", new DexRunner.SyncObject(VIEWER + ";"));
+        var run = new DexRunner(context, (ref, args) -> {
+            if (ref.contains("->B0()")) return "activity";
+            if (ref.startsWith(VIEWER + ";->B3(") || ref.startsWith(VIEWER + "$a$")) return null;
+            if (ref.contains("/ScrapeGfycatRequest;-><init>")) { events.add((String) args[1]); return null; }
+            if (ref.equals("Lm8/a;->a(Lcom/android/volley/Request;)V")) { events.add("queue"); return null; }
+            if (ref.startsWith(VIEWER + ";->N3(")) { events.add("unavailable"); return null; }
+            return DexRunner.PASS;
+        });
+        run.run(method(context, ERROR, "onErrorResponse", List.of("Lcom/android/volley/VolleyError;")),
+                new Object[]{handler, null});
+        return events;
+    }
+
+    private static void gfycat(BytecodePatchContext stock, BytecodePatchContext patched) throws Exception {
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         var hits = new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/", exchange -> {
@@ -168,19 +189,27 @@ public final class RetiredMediaPatchTest {
         });
         server.start();
         try {
-            for (DexRunner runner : List.of(stock, patched)) {
+            for (var context : List.of(stock, patched)) {
+                DexRunner runner = runner(context);
                 hits.set(0);
                 for (String link : List.of("https://gfycat.com/Clip", "https://gfycat.com/Unknown",
                         "https://notgfycat.com/Clip", "https://gfycat.com:bad/Clip")) {
-                    if (runner == patched) equal(0, runner.call(TYPES, "h", link), "no retired resolver for " + link);
+                    if (context == patched) equal(0, runner.call(TYPES, "h", link), "no retired resolver for " + link);
                     // Exercise a cached viewer's direct lookup even when classification was skipped.
-                    String target = (String) runner.call(resolver, "a", link);
+                    String target = requestUrl(runner, context, GFYCAT, link);
                     if (target.startsWith("https://api.gfycat.com/")) {
                         var local = new URL("http", "127.0.0.1", server.getAddress().getPort(), new URL(target).getPath());
                         try (var response = local.openStream()) { response.read(); }
                     } else equal("sync-compat-retired:gfycat", target, "non-network fallback");
+                    var fallback = viewerFailure(context, link);
+                    if (fallback.contains("queue")) {
+                        var local = new URL("http", "127.0.0.1", server.getAddress().getPort(), "/scrape");
+                        try (var response = local.openStream()) { response.read(); }
+                    }
+                    equal(context == stock ? List.of(link, "queue") : List.of("unavailable"), fallback,
+                            "cached viewer error path");
                 }
-                equal(runner == stock ? 4 : 0, hits.get(), "loopback resolver requests");
+                equal(context == stock ? 8 : 0, hits.get(), "loopback resolver requests");
             }
         } finally { server.stop(0); }
     }
@@ -194,9 +223,14 @@ public final class RetiredMediaPatchTest {
             List<String> stock = before.get(name), now = keys(m);
             List<Instruction> code = code(m);
             int p0 = m.getImplementation().getRegisterCount() - m.getParameterTypes().size() - (isStatic(m) ? 0 : 1);
-            if (name.startsWith(TYPES) && "HzeCh".contains(m.getName())) {
+            if (name.startsWith(TYPES) && !m.getName().equals("j")) {
                 equal(List.of("registers=" + m.getImplementation().getRegisterCount(), "CONST_4:", "RETURN:"), now, name + " returns false");
                 equal(0, ((NarrowLiteralInstruction) code.get(0)).getNarrowLiteral(), name + " false");
+            } else if (name.startsWith(ERROR)) {
+                check(now.stream().noneMatch(line -> line.contains("ScrapeGfycatRequest")), "viewer skips the scrape");
+            } else if (name.startsWith(GFYCAT)) {
+                equal(List.of("registers=2", "CONST_STRING:sync-compat-retired:gfycat", "RETURN_OBJECT:"), now,
+                        "cached Gfycat viewer has a non-network resolver");
             } else if (name.contains("-><init>(")) {
                 int at = -1;
                 for (int i = 0; i < code.size(); i++) if (REQUEST_INIT.equals(reference(code.get(i)))) at = i;
@@ -218,7 +252,7 @@ public final class RetiredMediaPatchTest {
                         name + " falls through to Sync's first instruction");
             }
         }
-        equal(11, methods.size(), "edited methods");
+        equal(13, methods.size(), "edited methods");
     }
 
     private static void rejections(File source, Path scratch) throws PatchException {
@@ -250,10 +284,12 @@ public final class RetiredMediaPatchTest {
         return result;
     }
 
-    /** The ten methods the patch edits. */
+    /** The methods the patch edits. */
     private static List<MutableMethod> edited(BytecodePatchContext context) {
         List<MutableMethod> result = new ArrayList<>();
-        for (String name : new String[] {"H", "z", "e", "C", "h", "j"}) result.add(method(context, TYPES, name, List.of(S)));
+        result.add(method(context, ERROR, "onErrorResponse", List.of("Lcom/android/volley/VolleyError;")));
+        result.add(method(context, GFYCAT, "a", List.of(S)));
+        for (String name : CLASSIFIERS) result.add(method(context, TYPES, name, List.of(S)));
         result.add(method(context, "Lc8/e;", "h", List.of("Lorg/json/JSONObject;", "I")));
         result.add(method(context, "Lc8/a;", "b", List.of(S, S)));
         for (String type : new String[] {"Lr8/a;", "Lr8/c;", "Lr8/j;"})
@@ -340,8 +376,14 @@ public final class RetiredMediaPatchTest {
 
     /** The URL a request constructor hands to Volley's Request constructor. */
     private static String requestUrl(DexRunner run, BytecodePatchContext context, String type, String link) {
-        MutableMethod init = method(context, type, "<init>", List.of(INIT_PARAMS.split("(?<=;)")));
-        try { run.run(init, new Object[] {new DexRunner.Uninitialized(type), link, null, null}); }
+        List<String> params = new ArrayList<>(List.of(INIT_PARAMS.split("(?<=;)")));
+        if (type.equals(GFYCAT)) params.add(1, "Z");
+        MutableMethod init = method(context, type, "<init>", params);
+        Object[] args = new Object[params.size() + 1];
+        args[0] = new DexRunner.Uninitialized(type);
+        args[1] = link;
+        if (type.equals(GFYCAT)) args[2] = 0;
+        try { run.run(init, args); }
         catch (RequestUrl url) { return url.url; }
         throw new AssertionError(type + " never called Request");
     }

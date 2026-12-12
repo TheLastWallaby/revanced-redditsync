@@ -11,3 +11,12 @@
     move-result-object v0
     return-object v0
 .end method
+
+.method public constructor <init>(Ljava/lang/String;ZLcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;)V
+    .registers 6
+    invoke-static {p1}, Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/GrabGfycatRequest;->a(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    const/4 p2, 0x0
+    invoke-direct {p0, p2, v0, p4}, Lcom/android/volley/Request;-><init>(ILjava/lang/String;Lcom/android/volley/Response$ErrorListener;)V
+    return-void
+.end method

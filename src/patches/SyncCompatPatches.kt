@@ -1902,7 +1902,32 @@ val skipSyncRetiredMediaHosts = bytecodePatch(
         layout(gfycat.hasStrings("https://api.gfycat.com/v1/gfycats/") && gfycat.calls("Ly7/a;", "d"),
             "Sync Gfycat request URL")
 
+        // An API failure normally queues a second request scraping the original Gfycat URL.
+        // Finish with the viewer's own load failure action instead, retaining the attachment guard.
+        val viewer = "Lcom/laurencedawson/reddit_sync/ui/fragments/ImageViewerFragment"
+        val callback = mutable("$viewer\$a;", "ImageViewerFragment.java")
+        val failure = callback.methods.singleOrNull {
+            it.name == "onErrorResponse" && it.parameterTypes == listOf(VOLLEY_ERROR) && it.returnType == "V" &&
+                !AccessFlags.STATIC.isSet(it.accessFlags)
+        } ?: throw PatchException("Unsupported Gfycat error listener")
+        val attached = "Landroidx/fragment/app/Fragment;->B0()Landroidx/fragment/app/FragmentActivity;"
+        val field = "${callback.type}->b:$viewer;"
+        val scrape = "Lcom/laurencedawson/reddit_sync/reddit/requests/external/requests/gfycat/ScrapeGfycatRequest;"
+        mutable("$viewer;", "ImageViewerFragment.java").method("N3", listOf("$viewer;"), "V")
+        layout(failure.hasStrings("Gfycat API failed, trying alt method...") && failure.calls(scrape, "<init>") &&
+            failure.code().any { it.methodRef()?.toString() == attached } &&
+            failure.code().any { (it as? ReferenceInstruction)?.reference?.toString() == field }, "Sync Gfycat scrape")
+
         // All layouts verified; edit.
+        failure.resetBody(4, """
+            iget-object v0, p0, $field
+            invoke-virtual {v0}, $attached
+            move-result-object v1
+            if-eqz v1, :done
+            invoke-static {v0}, $viewer;->N3($viewer;)V
+            :done
+            return-void
+        """.trimIndent())
         gfycat.resetBody(2, """
             const-string v0, "sync-compat-retired:gfycat"
             return-object v0
