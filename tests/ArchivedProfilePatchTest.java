@@ -117,6 +117,9 @@ public final class ArchivedProfilePatchTest {
             hidden(stock, patched);
             requested(stock, patched);
             if (args.length == 0) switches(patched);
+            Sync manual = new Sync(context(source, scratch, "manual"));
+            manualOnly(stock, manual);
+            if (args.length == 0) switches(manual);
             rejections(source, scratch);
 
             System.out.println("PASS: " + checks + " archived profile patch checks (empty profile listings filled from the archive and "
@@ -455,6 +458,36 @@ public final class ArchivedProfilePatchTest {
         return result;
     }
 
+    private static void manualOnly(Sync stock, Sync manual) throws Exception {
+        var resources = new ResourcePatchContext(manual.context.getApkFile$patcher(),
+                manual.context.getPatchedFilesPath$patcher(), manual.context.getPatchedFilesPath$patcher(), null, null);
+        var menu = SyncCompatPatchesKt.getShowSyncProfilesFromArcticShiftOnDemand();
+        var dependency = menu.getDependencies().iterator().next();
+        dependency.getApply$patcher().invoke(manual.context, resources);
+        setPlatform(manual);
+        ARCHIVE.clear();
+        for (int retry = 0; retry < 2; retry++) {
+            manual.parse(PROFILE, 200, HIDDEN);
+            manual.parse(PROFILE + "&after=t3_p23&limit=25", 200, HIDDEN);
+            manual.parse(PROFILE, 200, VISIBLE);
+        }
+        check(ARCHIVE.isEmpty(), "manual mode never looks up empty pages, retries or visible profiles");
+        requested(stock, manual);
+        manual.parse(PROFILE, 200, HIDDEN);
+        check(ARCHIVE.isEmpty(), "return to Reddit disables automatic requests");
+        var helper = app.revanced.extension.synccompat.ArchivedProfile.class;
+        var select = helper.getMethod("section", String.class, String.class);
+        select.invoke(null, USER, "Show Arctic Shift archive");
+        archiveDown = true;
+        try {
+            manual.parse(PROFILE, 200, HIDDEN);
+            equal(1, ARCHIVE.size(), "one explicit attempt on outage");
+        } finally { archiveDown = false; }
+        helper.getMethod("accountChanged", String.class).invoke(null, "other-account");
+        ARCHIVE.clear();
+        manual.parse(PROFILE, 200, HIDDEN);
+        check(ARCHIVE.isEmpty(), "new account requires another explicit choice");
+    }
     private static void switches(Sync patched) throws Exception {
         String account = "Lcom/laurencedawson/reddit_sync/singleton/a;";
         var change = method(patched.context, account, "l", List.of("Ljava/lang/String;", "Ljava/lang/String;", "Z"));
@@ -529,7 +562,9 @@ public final class ArchivedProfilePatchTest {
     private static void apply(BytecodePatchContext context) throws PatchException {
         var resources = new ResourcePatchContext(context.getApkFile$patcher(),
                 context.getPatchedFilesPath$patcher(), context.getPatchedFilesPath$patcher(), null, null);
-        SyncCompatPatchesKt.getShowHiddenSyncProfilesFromArcticShift().getApply$patcher().invoke(context, resources);
+        var automatic = SyncCompatPatchesKt.getShowHiddenSyncProfilesFromArcticShift();
+        automatic.getDependencies().iterator().next().getApply$patcher().invoke(context, resources);
+        automatic.getApply$patcher().invoke(context, resources);
     }
     private static MutableMethod method(BytecodePatchContext context, String type, String name, List<String> parameters) {
         ClassDef clazz = context.getClassDefs().get(type);

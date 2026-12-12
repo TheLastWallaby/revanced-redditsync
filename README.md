@@ -12,6 +12,24 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Manual-only Arctic Shift profile history (#136)
+
+Choose the two profile patches independently when patching stock Sync.
+Both remain enabled by default.
+
+| On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
+| --- | --- | --- |
+| On | Off | Only after you choose **Show Arctic Shift archive** in a profile's section menu |
+| On | On | On request and automatically for empty Reddit listings |
+| Off | On | Automatically for empty Reddit listings |
+| Off | Off | Never |
+
+For manual-only browsing, keep **Sync: show profile history from Arctic Shift
+on demand** and deselect **Sync: show hidden profile history from Arctic Shift**.
+Choose **Show Reddit's profile** to stop viewing the archive. Switching accounts
+or profiles also ends the selection. Each archived page identifies the source.
+Explicit **Restore comment** and **Restore post** requests remain independent.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
@@ -2208,9 +2226,7 @@ New in [v0.7.8](#v078-chats-without-a-subject-and-restoring-deleted-posts):
 
 New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
 
-- **Sync: show profile history from Arctic Shift on demand**, on by default;
-  needs **Sync: show hidden profile history from
-  Arctic Shift**. That patch only steps in when Reddit shows a profile tab with
+- **Sync: show profile history from Arctic Shift on demand**, on by default. The separate automatic patch only steps in when Reddit shows a profile tab with
   nothing at all. Reddit also lets users hide only some of their posts and
   comments (for example everything in chosen communities), and then the tabs
   show the rest and nothing says items are missing.

@@ -2362,15 +2362,9 @@ private const val POSTS_HELPER = "Ld7/d;"
 /** NetworkResponse members ArchivedProfile reads or calls; each must exist in the base. */
 private val PROFILE_RESPONSE_FIELDS = listOf("statusCode:I", "data:[B", "allHeaders:Ljava/util/List;", "networkTimeMs:J")
 
-val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
-    name = "Sync: show hidden profile history from Arctic Shift",
-    description = "When Reddit answers a profile's Overview, Comments or Submitted tab with nothing, as it does for users who " +
-        "hide their posts and comments, show that user's posts and comments archived by Arctic Shift instead, newest first, " +
-        "read by Sync's own parser, with a message saying where they come from. Every other listing is unchanged. Only the " +
-        "username (and, when scrolling, a timestamp or one post or comment ID) is sent, over HTTPS, without Reddit " +
-        "authorization or cookies; the archived copies come from that third-party archive, not from Reddit.",
-) {
-    compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
+// Both named patches install the same hooks once. Without the automatic option, the
+// parser may only use the archive after an explicit profile menu selection.
+private val syncArchiveHooks = bytecodePatch {
     dependsOn(extensionPatch)
     apply {
         val found = classes.singleOrNull { it.type == POSTS_REQUEST && it.sourceFile == "OAuthPostsRequest.java" }
@@ -2457,7 +2451,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
             move-result-object v0
             move-object/from16 v1, v$response
             move-object/from16 v2, v$self
-            invoke-static {v2, v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK
+            invoke-static {v2, v0, v1}, $ARCHIVED_PROFILE->manualResponse(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK
             move-result-object v1
             if-nez v1, :current
             invoke-virtual {v2}, Lcom/android/volley/Request;->cancel()V
@@ -2472,6 +2466,33 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
     }
 }
 
+val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
+    name = "Sync: show hidden profile history from Arctic Shift",
+    description = "When Reddit answers a profile's Overview, Comments or Submitted tab with nothing, as it does for users who " +
+        "hide their posts and comments, show that user's posts and comments archived by Arctic Shift instead, newest first, " +
+        "read by Sync's own parser, with a message saying where they come from. Every other listing is unchanged. Only the " +
+        "username (and, when scrolling, a timestamp or one post or comment ID) is sent, over HTTPS, without Reddit " +
+        "authorization or cookies; the archived copies come from that third-party archive, not from Reddit.",
+) {
+    compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
+    dependsOn(syncArchiveHooks)
+    apply {
+        val request = classes.singleOrNull { it.type == POSTS_REQUEST }
+            ?: throw PatchException("Missing profile request")
+        val parse = proxy(request).mutableClass.methods.singleOrNull {
+            it.name == "parseNetworkResponse" && it.parameterTypes == listOf(NETWORK)
+        } ?: throw PatchException("Missing profile parser")
+        val signature = "(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK"
+        val code = parse.implementation!!.instructions
+        val index = code.indices.singleOrNull {
+            code[it].methodRef()?.toString() == "$ARCHIVED_PROFILE->manualResponse$signature"
+        } ?: throw PatchException("Missing manual profile hook or automatic fallback already installed")
+        val call = code[index] as FiveRegisterInstruction
+        parse.replaceInstruction(index,
+            "invoke-static {v${call.registerC}, v${call.registerD}, v${call.registerE}}, $ARCHIVED_PROFILE->response$signature")
+    }
+}
+
 private const val PROFILE_SHEET = "Lt9/l1;"
 private const val SELECTION_SHEET = "Lcom/laurencedawson/reddit_sync/ui/fragment_dialogs/bottom/material_dialogs/base/AbstractSelectionDialogBottomSheet;"
 private const val SHEET_USER = "Ls9/f;->Y3()Ljava/lang/String;"
@@ -2479,14 +2500,14 @@ private const val PROFILE_LISTING = "Ld7/d;->g(Ljava/lang/String;Ljava/lang/Stri
 
 val showSyncProfilesFromArcticShiftOnDemand = bytecodePatch(
     name = "Sync: show profile history from Arctic Shift on demand",
-    description = "Add \"Show Arctic Shift archive\" to a profile's section menu (Overview, Comments, Submitted...). It shows " +
+    description = "For manual-only access, disable the separate hidden profile patch. Add \"Show Arctic Shift archive\" to a profile's section menu (Overview, Comments, Submitted...). It shows " +
         "that user's Overview, Comments and Submitted from the Arctic Shift archive even when Reddit lists some items, " +
         "so posts and comments the user hid from their profile (for example from chosen communities) appear; " +
         "\"Show Reddit's profile\" turns it off. Only the username (and, when scrolling, a timestamp or one ID) is sent, " +
         "as for empty profiles; the archived copies come from that third-party archive, not from Reddit.",
 ) {
     compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
-    dependsOn(showHiddenSyncProfilesFromArcticShift)
+    dependsOn(syncArchiveHooks)
     apply {
         fun Instruction.fieldRef() = ((this as? ReferenceInstruction)?.reference as? FieldReference)?.toString()
         fun Instruction.registers() = (this as? FiveRegisterInstruction)?.let {

@@ -182,15 +182,23 @@ public final class ArchivedProfile {
         if (owner == active) platform.toast(message);
     }
 
-    /** Null tells the injected parser to cancel delivery before touching Sync's cursor. */
+    public static NetworkResponse manualResponse(Object request, String url, NetworkResponse reddit) {
+        return response(request, url, reddit, false);
+    }
+
     public static NetworkResponse response(Object request, String url, NetworkResponse reddit) {
+        return response(request, url, reddit, true);
+    }
+
+    /** Null tells the injected parser to cancel delivery before touching Sync's cursor. */
+    private static NetworkResponse response(Object request, String url, NetworkResponse reddit, boolean automatic) {
         try {
             View current = owner(request, url);
             Listing listing = listing(url);
             if (listing == null || reddit == null || reddit.statusCode != 200) return reddit;
             if (current == null || current != active) return null;
             boolean requested = current.requested;
-            if (!requested && !empty(reddit.data)) return reddit;
+            if (!requested && (!automatic || !empty(reddit.data))) return reddit;
             byte[] page;
             try {
                 page = page(listing, current);
