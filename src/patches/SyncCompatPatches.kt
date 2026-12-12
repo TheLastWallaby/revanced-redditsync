@@ -2134,8 +2134,8 @@ private val ARCHIVE_MEMBERS = mapOf(
 val restoreSyncCommentsFromArcticShift = bytecodePatch(
     name = "Sync: restore comments from Arctic Shift",
     description = "Send Sync's \"Restore comment\" lookup to the Arctic Shift archive instead of the retired Pushshift API, " +
-        "show the action for every [deleted] or [removed] comment and every comment Reddit replaced with " +
-        "\"[ Removed by Reddit ]\" (without Sync Ultra, which can no longer be activated, " +
+        "show the action on every comment, not only [deleted] or [removed] ones, so an edited or Reddit-removed " +
+        "comment's archived text can be shown too (without Sync Ultra, which can no longer be activated, " +
         "or Sync's retired server switch), and show \"$ARCHIVE_MESSAGE\" " +
         "when the archive has no copy. Only the comment ID is sent, over HTTPS, without Reddit authorization or cookies; " +
         "the restored text comes from that third-party archive.",
@@ -2215,8 +2215,8 @@ val restoreSyncCommentsFromArcticShift = bytecodePatch(
         // ultra_restore (t7.d0.e), which only governed Sync's own Pushshift lookup. Sync records Ultra only
         // when its retired server sends a purchase message, so neither can be turned on any more: both
         // results are overridden for this item only. Between them Sync checks the author (Post.e) for
-        // [deleted]/[removed]; that stays, and a comment whose text (Post.o) is Reddit's removal notice,
-        // where Reddit keeps the author, is offered too.
+        // [deleted]/[removed]; that result is overridden too, so every comment offers the archive's copy
+        // (an edited comment's first-archived text, or one Reddit removed but kept the author of).
         val menu = sheet.method("A4", emptyList(), "V")
         val menuCode = menu.code()
         val gate = menuCode.singleIndex("Restore comment server switch") { menuCode[it].methodRef()?.toString() == RESTORE_SWITCH }
@@ -2230,14 +2230,10 @@ val restoreSyncCommentsFromArcticShift = bytecodePatch(
         val authorResult = author?.let { menuCode.getOrNull(it + 1) }?.takeIf { it.opcode == Opcode.MOVE_RESULT }?.registerA()
         val loaded = author?.let { a -> menuCode.indices.lastOrNull { it < a && menuCode[it].methodRef()?.toString() == "$SYNC_POST->e()Ljava/lang/String;" } }
         val sheetPost = loaded?.let { menuCode.getOrNull(it - 1) }?.takeIf { it.opcode == Opcode.IGET_OBJECT && it.fieldRef() == "$COMMENT_SHEET->Q0:$SYNC_POST" }
-        val self = (sheetPost as? TwoRegisterInstruction)?.registerB
-        layout(author != null && authorResult != null && authorResult < 16 && self != null && self < 16 &&
-            self == menu.implementation!!.registerCount - 1 && AccessFlags.STATIC.isSet(menu.accessFlags).not() &&
+        layout(author != null && authorResult != null && authorResult < 16 && sheetPost != null &&
             menuCode.getOrNull(author + 2)?.let { it.opcode == Opcode.IF_EQZ && it.registerA() == authorResult &&
                 it.branch() != null && it.branch() === menuCode.getOrNull(gate + 2)?.branch() } == true &&
-            !menu.targeted(author + 1) && !menu.targeted(author + 2) &&
-            classes.singleOrNull { it.type == SYNC_POST }?.methods?.any {
-                it.name == "o" && it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/String;" } == true,
+            !menu.targeted(author + 1) && !menu.targeted(author + 2),
             "Sync restore comment author check")
         layout(switch != null && switch < 16 && menuCode.getOrNull(gate + 2)?.let {
                 it.opcode == Opcode.IF_EQZ && it.registerA() == switch } == true &&
@@ -2251,14 +2247,7 @@ val restoreSyncCommentsFromArcticShift = bytecodePatch(
 
         // All layouts verified; edit.
         menu.addInstructions(gate + 2, "const/4 v$switch, 0x1")
-        menu.addInstructionsWithLabels(author!! + 2, """
-            if-nez v$authorResult, :offered
-            iget-object v$authorResult, v$self, $COMMENT_SHEET->Q0:$SYNC_POST
-            invoke-virtual {v$authorResult}, $SYNC_POST->o()Ljava/lang/String;
-            move-result-object v$authorResult
-            invoke-static {v$authorResult}, $ARCHIVE_RESTORE->removedByReddit(Ljava/lang/String;)Z
-            move-result v$authorResult
-        """.trimIndent(), ExternalLabel("offered", menuCode[author + 2]))
+        menu.addInstructions(author!! + 2, "const/4 v$authorResult, 0x1")
         menu.addInstructions(ultra!! + 2, "const/4 v$ultraResult, 0x1")
         click.replaceInstruction(queued, "invoke-virtual {v$postRegister}, $postId")
         click.addInstructions(queued + 1, """
@@ -2284,8 +2273,8 @@ private val POST_RESTORE_MEMBERS = mapOf(
 
 val restoreSyncPostsFromArcticShift = bytecodePatch(
     name = "Sync: restore posts from Arctic Shift",
-    description = "Add \"Restore post\" to Sync's post options for every post whose author or text is [deleted] or [removed], " +
-        "or whose text is \"[ Removed by Reddit ]\", and fill in the author, title and text from the Arctic Shift archive, " +
+    description = "Add \"Restore post\" to Sync's post options for every post, not only [deleted] or [removed] ones, " +
+        "and fill in the author, title and text from the Arctic Shift archive, " +
         "as Restore comment does for comments; show \"$POST_NOT_ARCHIVED\" when the archive has no copy. " +
         "Only the post ID is sent, over HTTPS, without Reddit authorization or cookies; the restored text comes from that " +
         "third-party archive.",
@@ -2315,7 +2304,7 @@ val restoreSyncPostsFromArcticShift = bytecodePatch(
                 it.name == name && it.type == "Landroid/net/Uri;" &&
                     AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) } } &&
             row?.superclass == "Landroid/widget/LinearLayout;" &&
-            post != null && listOf("U()Ljava/lang/String;", "e()Ljava/lang/String;", "N0()Ljava/lang/String;", "Y0()I").all { getter ->
+            post != null && listOf("U()Ljava/lang/String;", "Y0()I").all { getter ->
                 post.methods.any { "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" == getter } },
             "Sync post restore members")
 
@@ -2343,7 +2332,7 @@ val restoreSyncPostsFromArcticShift = bytecodePatch(
             (end - 3 until end).none { n -> code[n].registerA() == share?.registerA() && code[n].opcode != Opcode.INVOKE_VIRTUAL } &&
             code.count { it.opcode == Opcode.RETURN_VOID } == 1 &&
             code.none { it is BuilderOffsetInstruction && it.target.location.instruction === code[end] } &&
-            !AccessFlags.STATIC.isSet(built.accessFlags) && registers <= 16 && self >= 6 &&
+            !AccessFlags.STATIC.isSet(built.accessFlags) && registers <= 16 && self >= 4 &&
             listener?.methodRef()?.toString() == "$MATERIAL_ROW->f(Landroid/view/View\$OnClickListener;)V" &&
             share?.opcode == Opcode.IGET_OBJECT && share.fieldRef() == "$POST_SHEET->mShare:$MATERIAL_ROW" &&
             (share as TwoRegisterInstruction).registerB == self &&
@@ -2352,20 +2341,16 @@ val restoreSyncPostsFromArcticShift = bytecodePatch(
             code.any { it.opcode == Opcode.IGET_OBJECT && it.fieldRef() == "$POST_SHEET->P0:$SYNC_POST" },
             "Sync post options sheet")
 
-        // All layouts verified; edit. v0-v5 are free once o2 has finished.
+        // All layouts verified; edit. v0-v3 are free once o2 has finished.
         built.addInstructions(end, """
             move-object/from16 v0, p0
             iget-object v1, p0, $POST_SHEET->mShare:$MATERIAL_ROW
-            iget-object v5, p0, $POST_SHEET->P0:$SYNC_POST
-            invoke-virtual {v5}, $SYNC_POST->U()Ljava/lang/String;
+            iget-object v3, p0, $POST_SHEET->P0:$SYNC_POST
+            invoke-virtual {v3}, $SYNC_POST->U()Ljava/lang/String;
             move-result-object v2
-            invoke-virtual {v5}, $SYNC_POST->e()Ljava/lang/String;
-            move-result-object v3
-            invoke-virtual {v5}, $SYNC_POST->N0()Ljava/lang/String;
-            move-result-object v4
-            invoke-virtual {v5}, $SYNC_POST->Y0()I
-            move-result v5
-            invoke-static/range {v0 .. v5}, $ARCHIVE_RESTORE->offerPost(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+            invoke-virtual {v3}, $SYNC_POST->Y0()I
+            move-result v3
+            invoke-static/range {v0 .. v3}, $ARCHIVE_RESTORE->offerPost(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;I)V
         """.trimIndent())
     }
 }

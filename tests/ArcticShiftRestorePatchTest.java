@@ -31,8 +31,9 @@ import okhttp3.OkHttpClient;
  * "Restore comment" is shown; tapping it (r0) builds RestoreCommentRequest (r8.h).
  *
  * Before: the entry needs Sync Ultra and Sync's ultra_restore server switch, and the tap queues the
- * Pushshift request. After: the entry is shown for every comment whose author is [deleted] or
- * [removed], and for one whose text is Reddit's "[ Removed by Reddit ]" notice, with or without Sync Ultra (which can no longer be activated), and the tap sends the comment ID to a
+ * Pushshift request, and only for a comment whose author is [deleted] or [removed]. After: the entry
+ * is shown for every comment, deleted, removed or ordinary, with or without Sync Ultra (which can no
+ * longer be activated), and the tap sends the comment ID to a
  * loopback Arctic Shift archive (no Authorization or Cookie header) and hands the answer to
  * RestoreCommentRequest's own parser, which stores the author and text; a comment the archive
  * lacks shows the message. Android and app services are stand-ins that record what Sync asked for.
@@ -126,7 +127,7 @@ public final class ArcticShiftRestorePatchTest {
         List<String> others = new ArrayList<>(patchedItems);
         others.remove("Restore comment");
         equal(stockItems, others, "other items unchanged");
-        check(!patched.items("an ordinary comment").contains("Restore comment"), "only for removed or deleted comments");
+        check(patched.items("an ordinary comment").contains("Restore comment"), "also for an ordinary comment");
 
         for (Sync sync : List.of(stock, patched)) sync.ultra = false;
         for (boolean on : new boolean[] {false, true}) {
@@ -139,9 +140,10 @@ public final class ArcticShiftRestorePatchTest {
             others.remove("Restore comment");
             equal(stockItems, others, "other items keep Sync's own Ultra checks, switch " + on);
         }
-        check(!patched.items("an ordinary comment").contains("Restore comment"), "without Ultra, still only for removed or deleted comments");
+        check(patched.items("an ordinary comment").contains("Restore comment"), "without Ultra, also for an ordinary comment");
 
-        // Reddit's own removal keeps the author and replaces the text.
+        // A comment with a live author: Reddit's removal notice, an edit or ordinary text. Stock offers
+        // nothing; patched offers Restore for each, and Sync's other items are unchanged.
         for (boolean ultra : new boolean[] {false, true}) for (boolean on : new boolean[] {false, true}) {
             for (Sync sync : List.of(stock, patched)) { sync.ultra = ultra; sync.serverSwitch = on; }
             String when = "Ultra " + ultra + ", switch " + on;
@@ -152,13 +154,16 @@ public final class ArcticShiftRestorePatchTest {
             others = new ArrayList<>(patchedItems);
             others.remove("Restore comment");
             equal(stockItems, others, "other items unchanged for Reddit's notice, " + when);
-            for (String text : List.of("[removed by reddit]", "  [ Removed by Reddit in response to a copyright notice. ] ",
-                    "[ Removed by Reddit on account of violating the content policy. ]"))
-                check(patched.items("someone", text).contains("Restore comment"), "notice variant " + text + ", " + when);
-            for (String text : List.of("an ordinary comment", "[removed]", "[deleted]", "Removed by Reddit", "[ Removed by Redditors ]",
-                    "[ Removed by Reddit ] and more", "quoting [ Removed by Reddit ]", ""))
-                check(!patched.items("someone", text).contains("Restore comment"), "not offered for '" + text + "' by an author, " + when);
-            check(!patched.items("someone", null).contains("Restore comment"), "no text, no crash, " + when);
+            for (String text : Arrays.asList("[removed by reddit]", "  [ Removed by Reddit in response to a copyright notice. ] ",
+                    "an ordinary comment", "an edited comment", "[removed]", "[deleted]", "quoting [ Removed by Reddit ]", "", null)) {
+                stockItems = stock.items("someone", text);
+                patchedItems = patched.items("someone", text);
+                check(!stockItems.contains("Restore comment"), "stock: no Restore for '" + text + "' by an author, " + when);
+                check(patchedItems.contains("Restore comment"), "patched: Restore for '" + text + "' by an author, " + when);
+                others = new ArrayList<>(patchedItems);
+                others.remove("Restore comment");
+                equal(stockItems, others, "other items unchanged for '" + text + "', " + when);
+            }
         }
         for (Sync sync : List.of(stock, patched)) { sync.ultra = true; sync.serverSwitch = false; }
     }
@@ -397,10 +402,9 @@ public final class ArcticShiftRestorePatchTest {
         int author = menu.subList(ultra, gate).indexOf("INVOKE_STATIC:" + AUTHOR_CHECK) + ultra;
         check(author > ultra && menu.subList(ultra, gate).lastIndexOf("INVOKE_STATIC:" + AUTHOR_CHECK) + ultra == author, "one author check");
         menu.add(gate + 2, "CONST_4:");
-        menu.addAll(author + 2, List.of("IF_NEZ:", "IGET_OBJECT:" + SHEET + "->Q0:Lxa/d;", "INVOKE_VIRTUAL:Lxa/d;->o()Ljava/lang/String;",
-                "MOVE_RESULT_OBJECT:", "INVOKE_STATIC:" + HELPER + "->removedByReddit(Ljava/lang/String;)Z", "MOVE_RESULT:"));
+        menu.add(author + 2, "CONST_4:");
         menu.add(ultra + 2, "CONST_4:");
-        equal(menu, after.get("A4"), "menu: Ultra and server switch overridden for Restore; Reddit's notice also offers it");
+        equal(menu, after.get("A4"), "menu: Ultra, author and server switch checks overridden for Restore only");
 
         List<String> click = new ArrayList<>(before.get("r0"));
         int queued = click.indexOf("INVOKE_STATIC:Lm8/a;->a(Lcom/android/volley/Request;)V");

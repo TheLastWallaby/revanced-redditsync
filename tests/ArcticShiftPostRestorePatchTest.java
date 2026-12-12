@@ -30,8 +30,8 @@ import okhttp3.OkHttpClient;
  * models, or, given a local stock Sync 23033 APK, on the real method.
  *
  * <p>Before: Sync has no restore entry for posts. After: Sync binds its rows exactly as before, and a
- * "Restore post" row is added above Share for a post whose author or text is [deleted] or [removed],
- * or whose text is Reddit's "[ Removed by Reddit ]" notice, never for an ordinary post or a comment.
+ * "Restore post" row is added above Share for every post, deleted, removed or ordinary, never for a
+ * comment.
  * Tapping it dismisses the sheet, sends only the post ID to a loopback Arctic Shift archive (no
  * Authorization or Cookie header), and stores the archived author, title and selftext in the post's own row,
  * with Sync's processing and list preview; a post the archive lacks shows the message. Android and
@@ -127,6 +127,12 @@ public final class ArcticShiftPostRestorePatchTest {
             {"[removed]", "", "a post with a removed author"},
             {"someone", NOTICE, "Reddit's notice"},
             {"someone", " [ Removed by Reddit on account of violating the content policy. ] ", "a longer notice"},
+            {"someone", "ordinary text", "an ordinary self post"},
+            {"someone", "", "an ordinary link post"},
+            {"someone", null, "a post without text"},
+            {null, null, "a post without author or text"},
+            {"someone", "quoting [deleted] here", "text that mentions [deleted]"},
+            {"someone", "[ Removed by Reddit ] and more", "text that starts with the notice"},
         };
         for (String[] post : offered) {
             Sheet before = stock.build("1abcdef", post[0], post[1], 2);
@@ -136,23 +142,10 @@ public final class ArcticShiftPostRestorePatchTest {
             equal(before.sync, after.sync, "Sync's own rows unchanged for " + post[2]);
             check(after.anchor == after.share, "the row goes above Share");
         }
-        String[][] ordinary = {
-            {"someone", "ordinary text", "an ordinary self post"},
-            {"someone", "", "an ordinary link post"},
-            {"someone", null, "a post without text"},
-            {null, null, "a post without author or text"},
-            {"someone", "quoting [deleted] here", "text that mentions [deleted]"},
-            {"someone", "[ Removed by Reddit ] and more", "text that starts with the notice"},
-        };
-        for (String[] post : ordinary) {
-            Sheet before = stock.build("1abcdef", post[0], post[1], 2);
-            Sheet after = patched.build("1abcdef", post[0], post[1], 2);
-            check(after.added.isEmpty(), "no Restore post for " + post[2] + ": " + after.added);
-            equal(before.sync, after.sync, "Sync's own rows unchanged for " + post[2]);
-        }
         Sheet comment = patched.build("k0cydtb", "[deleted]", "[deleted]", 11);
         check(comment.added.isEmpty(), "never for a comment shown in the post sheet: " + comment.added);
         check(patched.build("1abcdef", "[deleted]", "[deleted]", 1).added.contains("Restore post"), "an image or link post type too");
+        check(patched.build("1abcdef", "someone", "ordinary text", 1).added.contains("Restore post"), "an ordinary link post type too");
 
         // A failing row (for example an unexpected sheet layout) leaves Sync's sheet as Sync built it.
         patched.rowFails = true;
@@ -189,6 +182,14 @@ public final class ArcticShiftPostRestorePatchTest {
         check(patched.updates.get(0).contains("author=poster"), "link post author: " + patched.updates.get(0));
         check(patched.updates.get(0).contains("title=A link\r"), "link post title: " + patched.updates.get(0));
         check(patched.updates.get(0).contains("selftext_raw= "), "empty text kept empty: " + patched.updates.get(0));
+
+        // A live post: the archive's first-saved copy (for example before an edit) is stored.
+        ARCHIVE.clear();
+        events = patched.restore("1abcdef", "someone", "the edited text");
+        equal(1, ARCHIVE.size(), "live post asked once: " + ARCHIVE);
+        equal(1, patched.updates.size(), "live post stored once: " + patched.updates);
+        check(patched.updates.get(0).contains("selftext_raw=The archived & original text"), "archived text stored: " + patched.updates.get(0));
+        check(events.stream().noneMatch(e -> e.startsWith("toast ") && !e.equals("toast Restoring post")), "no error message: " + events);
 
         // Not archived, or archived only after it was deleted: the message, nothing stored.
         for (String id : List.of("1missing", "1gone")) {
@@ -342,10 +343,8 @@ public final class ArcticShiftPostRestorePatchTest {
         int end = expected.lastIndexOf("RETURN_VOID:");
         check(end == expected.size() - 1 && expected.indexOf("RETURN_VOID:") == end, "o2 ends in its only return");
         expected.addAll(end, List.of("MOVE_OBJECT_FROM16:", "IGET_OBJECT:" + SHEET + "->mShare:" + ROW, "IGET_OBJECT:" + SHEET + "->P0:Lxa/d;",
-                "INVOKE_VIRTUAL:Lxa/d;->U()Ljava/lang/String;", "MOVE_RESULT_OBJECT:", "INVOKE_VIRTUAL:Lxa/d;->e()Ljava/lang/String;",
-                "MOVE_RESULT_OBJECT:", "INVOKE_VIRTUAL:Lxa/d;->N0()Ljava/lang/String;", "MOVE_RESULT_OBJECT:", "INVOKE_VIRTUAL:Lxa/d;->Y0()I",
-                "MOVE_RESULT:", "INVOKE_STATIC_RANGE:" + HELPER
-                        + "->offerPost(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V"));
+                "INVOKE_VIRTUAL:Lxa/d;->U()Ljava/lang/String;", "MOVE_RESULT_OBJECT:", "INVOKE_VIRTUAL:Lxa/d;->Y0()I",
+                "MOVE_RESULT:", "INVOKE_STATIC_RANGE:" + HELPER + "->offerPost(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;I)V"));
         equal(expected, after, "o2: only the Restore post offer is added, after Sync binds every row");
     }
 
