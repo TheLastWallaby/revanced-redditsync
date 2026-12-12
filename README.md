@@ -12,6 +12,20 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Google Analytics opt-out (#104)
+
+**Sync: turn off Google Analytics** is selectable and enabled by default.
+Before Firebase initializes, it sets the measurement SDK's `measurement_enabled`
+and `measurement_enabled_from_api` preferences to false. It leaves Crashlytics
+under Sync's own switch. Remote Config and the Delete Firebase installation ID
+action remain available. Firebase can still make network requests. This patch
+does not erase prior events or change the manifest or resources.
+
+The flags survive an app update, even one that omits the patch. To restore the
+SDK defaults, install a build without this patch and clear Sync's app storage.
+That also signs you out and removes local settings. Back up what you need first.
+Fresh-install and upgrade traffic have yet to be checked on a phone.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
