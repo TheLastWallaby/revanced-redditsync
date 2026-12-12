@@ -177,30 +177,36 @@ public final class ArchivedProfile {
         return response(null, url, reddit);
     }
 
+    private static synchronized void announce(View owner, String message) {
+        // The platform captures active while we hold the account/selection lock.
+        if (owner == active) platform.toast(message);
+    }
+
+    /** Null tells the injected parser to cancel delivery before touching Sync's cursor. */
     public static NetworkResponse response(Object request, String url, NetworkResponse reddit) {
         try {
             View current = owner(request, url);
             Listing listing = listing(url);
             if (listing == null || reddit == null || reddit.statusCode != 200) return reddit;
-            if (current == null || current != active) return nothing(reddit);
+            if (current == null || current != active) return null;
             boolean requested = current.requested;
             if (!requested && !empty(reddit.data)) return reddit;
             byte[] page;
             try {
                 page = page(listing, current);
-                if (current != active) return nothing(reddit);
+                if (current != active) return null;
             } catch (IOException | RuntimeException unreachable) {
-                if (current != active) return nothing(reddit);
-                platform.toast(listing.after == null ? UNAVAILABLE : NO_MORE);
+                if (current != active) return null;
+                announce(current, listing.after == null ? UNAVAILABLE : NO_MORE);
                 // A later page of a requested archive ends the list rather than go on with Reddit's items.
                 return requested && listing.after != null ? nothing(reddit) : reddit;
             }
             if (page == null) {
                 if (!requested) return reddit;
-                if (listing.after == null) platform.toast(NOTHING);
+                if (listing.after == null) announce(current, NOTHING);
                 return nothing(reddit);
             }
-            platform.toast(SHOWING);
+            announce(current, SHOWING);
             return new NetworkResponse(200, page, false, reddit.networkTimeMs, reddit.allHeaders);
         } catch (Exception | LinkageError failed) {
             return reddit;

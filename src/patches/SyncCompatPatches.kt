@@ -2416,7 +2416,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
             throw PatchException("Sync lacks $NETWORK->$field. This patch targets Sync build 23033 only.")
         val members = ARCHIVE_MEMBERS.filterKeys { it != NETWORK && it != "Lcom/android/volley/Response;" } +
             (NETWORK to listOf("<init>(I[BZJLjava/util/List;)V")) +
-            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;"))
+            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;", "cancel()V"))
         for ((type, wanted) in members) {
             val clazz = classes.singleOrNull { it.type == type }
                 ?: throw PatchException("Sync lacks $type. This patch targets Sync build 23033 only.")
@@ -2459,6 +2459,14 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
             move-object/from16 v2, v$self
             invoke-static {v2, v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK
             move-result-object v1
+            if-nez v1, :current
+            invoke-virtual {v2}, Lcom/android/volley/Request;->cancel()V
+            new-instance v0, Lcom/android/volley/VolleyError;
+            invoke-direct {v0}, Lcom/android/volley/VolleyError;-><init>()V
+            invoke-static {v0}, Lcom/android/volley/Response;->error(Lcom/android/volley/VolleyError;)Lcom/android/volley/Response;
+            move-result-object v0
+            return-object v0
+            :current
             move-object/from16 v$response, v1
         """.trimIndent())
     }

@@ -164,6 +164,8 @@ public final class ArchivedProfilePatchTest {
         @SuppressWarnings("unchecked")
         private Object intercept(String ref, Object[] a) {
             switch (ref) {
+                case "Lcom/android/volley/Request;->cancel()V": events.add("cancel"); return null;
+                case "Lcom/android/volley/VolleyError;-><init>()V": return null;
                 case "Lx8/a;-><init>(Landroid/content/Context;ILjava/lang/String;Lcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;)V":
                     return null;
                 case "Lcom/android/volley/Request;->getUrl()Ljava/lang/String;": return ((DexRunner.SyncObject) a[0]).fields.get("test.url");
@@ -245,6 +247,7 @@ public final class ArchivedProfilePatchTest {
             cached = null;
 
             DexRunner.SyncObject paging = new DexRunner.SyncObject("Lo8/g;");
+            if (request.fields.containsKey("cursor")) paging.fields.put("a", request.fields.get("cursor"));
             request.fields.put("test.url", url);
             request.fields.put("u", paging);
             request.fields.put("t", "list");
@@ -460,12 +463,16 @@ public final class ArchivedProfilePatchTest {
         var helper = app.revanced.extension.synccompat.ArchivedProfile.class;
         helper.getMethod("section", String.class, String.class).invoke(null, USER, "Show Arctic Shift archive");
         var pending = new DexRunner.SyncObject(REQUEST);
-        var constructor = patched.context.proxy(patched.context.getClassDefs().get(REQUEST)).getMutableClass()
-                .getMethods().stream().filter(m -> m.getName().equals("<init>")).findFirst().orElseThrow();
+        var constructor = method(patched.context, REQUEST, "<init>", List.of("Landroid/content/Context;",
+                "Ljava/lang/Object;", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;",
+                "Lo8/g;", "Z", "Z", "Lcom/android/volley/Response$Listener;", "Lcom/android/volley/Response$ErrorListener;"));
         patched.run.run(constructor, new Object[]{pending, null, null, PROFILE, null, null, null, 0, 0, null, null});
         patched.run.run(change, new Object[]{singleton, "accountB", null, 1});
         ARCHIVE.clear();
-        patched.parse(pending, PROFILE, 200, HIDDEN);
+        pending.fields.put("cursor", "t3_current");
+        var paging = patched.parse(pending, PROFILE, 200, HIDDEN);
+        equal("t3_current", paging.fields.get("a"), "old response cannot clear the current cursor");
+        equal(List.of("cancel", "success 0"), patched.events, "cancel stale delivery before parsing");
         check(ARCHIVE.isEmpty() && patched.parsed.isEmpty(), "ignore old account request before any lookup");
         patched.parse(PROFILE, 200, VISIBLE);
         check(ARCHIVE.isEmpty() && patched.parsed.size() == 2, "new account does not inherit archive selection");
@@ -480,7 +487,10 @@ public final class ArchivedProfilePatchTest {
         List<String> expected = new ArrayList<>(before.get(parse));
         expected.addAll(1, List.of("INVOKE_VIRTUAL_RANGE:Lcom/android/volley/Request;->getUrl()Ljava/lang/String;", "MOVE_RESULT_OBJECT:",
                 "MOVE_OBJECT_FROM16:", "MOVE_OBJECT_FROM16:", "INVOKE_STATIC:" + HELPER + "->response(Ljava/lang/Object;Ljava/lang/String;" + NETWORK + ")" + NETWORK,
-                "MOVE_RESULT_OBJECT:", "MOVE_OBJECT_FROM16:"));
+                "MOVE_RESULT_OBJECT:", "IF_NEZ:", "INVOKE_VIRTUAL:Lcom/android/volley/Request;->cancel()V",
+                "NEW_INSTANCE:Lcom/android/volley/VolleyError;", "INVOKE_DIRECT:Lcom/android/volley/VolleyError;-><init>()V",
+                "INVOKE_STATIC:Lcom/android/volley/Response;->error(Lcom/android/volley/VolleyError;)Lcom/android/volley/Response;",
+                "MOVE_RESULT_OBJECT:", "RETURN_OBJECT:", "MOVE_OBJECT_FROM16:"));
         equal(expected, after.get(parse), "parser: Reddit's answer passes through the helper first, the rest unchanged");
     }
 

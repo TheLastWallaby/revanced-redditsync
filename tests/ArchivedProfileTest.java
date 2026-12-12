@@ -366,7 +366,7 @@ public final class ArchivedProfileTest {
                 if (account) ArchivedProfile.accountChanged("syntheticB");
                 else ArchivedProfile.response(OVERVIEW.replace(USER, "Different"), reddit(VISIBLE));
             } finally { release.countDown(); }
-            equal(0, listing(result.get()).getJSONArray("children").length(), "discard obsolete results");
+            check(result.get() == null, "cancel obsolete results");
             equal(1, SEEN.size(), "obsolete request never starts the second search");
             check(TOASTS.isEmpty(), "no stale attribution");
         }
