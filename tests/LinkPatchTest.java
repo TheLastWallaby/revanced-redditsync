@@ -114,7 +114,8 @@ public final class LinkPatchTest {
             SmaliOptions options = new SmaliOptions();
             options.apiLevel = 23;
             options.outputDexFile = dex.toString();
-            check(Smali.assemble(options, "tests/fixtures/links", "tests/fixtures/amazonlinks/CustomUrlSpan.smali"), "assemble original fixtures");
+            check(Smali.assemble(options, "tests/fixtures/links", "tests/fixtures/markdown",
+                    "tests/fixtures/amazonlinks/CustomUrlSpan.smali"), "assemble original fixtures");
             BytecodePatchContext context = context(dex, scratch, "patched", args);
             Method helper = method(context, HELPER, "c", 10);
             Method gallery = method(context, TYPES, "q", 1);
@@ -143,6 +144,28 @@ public final class LinkPatchTest {
                 equal(link, app.revanced.extension.synccompat.LinkNormalizer.normalize(link),
                         "router cannot promote ambiguous relative href");
 
+            // Exercise the literal patch as well. Sync hands anchors to the SAX converter only
+            // after Markdown parsing, so the code span and escaped label stay outside the href.
+            String source = "`[code](r/other)` [price $12 \\path](comments/abc/?context=2)";
+            String prepared = MarkdownPatchTest.preprocess(context, source);
+            equal(source, prepared, "literal label and code survive preprocessing");
+            String destination = prepared.substring(prepared.lastIndexOf("](") + 2, prepared.length() - 1);
+            equal("open https://www.reddit.com/comments/abc/?context=2", tap(context, destination),
+                    "rendered discussion link after literal handling");
+
+            // Follow the actual span's tap into the patched LinkHelper, up to the share handoff.
+            for (String[] row : new String[][] {
+                    {"r/test/?sort=new#top", "https://www.reddit.com/r/test"},
+                    {"comments/abc123?context=2#comments", "https://www.reddit.com/comments/abc123/?context=2"},
+                    {"/r/test/comments/abc/version%2E0/def456/?context=3#thing_t1_def456",
+                            "https://www.reddit.com/r/test/comments/abc/_/def456/?context=3"}}) {
+                String event = tap(context, row[0]);
+                equal("open https://www.reddit.com" + (row[0].startsWith("/") ? "" : "/") + row[0], event,
+                        "rendered href includes original suffix");
+                FixSLinksPatch.received = null;
+                execute(helper, null, null, null, event.substring("open ".length()), null, null, null, false, false, false);
+                equal(row[1], FixSLinksPatch.received, "native route from rendered anchor");
+            }
             // LinkHelper: normalize p3 before the inherited share-link hook, change nothing else.
             List<Instruction> code = instructions(helper);
             int link = helper.getImplementation().getRegisterCount() - 10 + 3;

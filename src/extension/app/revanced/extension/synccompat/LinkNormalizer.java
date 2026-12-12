@@ -91,7 +91,11 @@ public final class LinkNormalizer {
         if (raw == null || !raw.equals(uri.normalize().getRawPath())) return true;
         // Reject encoded separators, dot segments and another level of escaping.
         String lower = raw.toLowerCase(Locale.ROOT);
-        return lower.contains("%2f") || lower.contains("%5c") || lower.contains("%2e") || lower.contains("%25");
+        if (lower.contains("%2f") || lower.contains("%5c") || lower.contains("%25")) return true;
+        for (String segment : uri.getPath().split("/")) {
+            if (segment.equals(".") || segment.equals("..")) return true;
+        }
+        return false;
     }
 
     /** The canonical gallery form, which Sync's gallery request already understands. */
