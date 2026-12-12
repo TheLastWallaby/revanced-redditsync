@@ -2,6 +2,12 @@
   "evidence_type": "tester-reported phone checks in the release handoff; not automated Android testing",
   "releases": [
     {
+      "tested_release": "0.7.10-alpha.2 (local build, not published)",
+      "build": "Local commit 70ff3dd combined Restore (#127) with profile cache isolation (#128), toolbar menu handling (#129) and suggested sort improvements (#130). All 38 selected patches succeeded on stock Sync 23033. The signed APK passed verification.",
+      "overall": "Passed. The owner replied \"Everything passes\" to the five-check phone handoff covering profiles and Saved, toolbar menus, suggested sorting and load more, Restore on ordinary comments and posts, and gallery, video and inline image playback or display. No separate results were supplied.",
+      "promotion": "Stable publication has not been authorized."
+    },
+    {
       "stable": "v0.7.9",
       "tested_release": "0.7.9-alpha.1 (local build, not published)",
       "build": "Local build on 2026-11-24: PR #125 (Sync: show profile history from Arctic Shift on demand, commit a79e247) and a local VERSION commit on an unpushed branch, built with build.py and build_apk.py --no-publish and signed with the local key, installed over v0.7.8. All 37 selected patches reported success, including the new patch, and verification.json passed.",
