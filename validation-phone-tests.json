@@ -2,10 +2,11 @@
   "evidence_type": "tester-reported phone checks in the release handoff; not automated Android testing",
   "releases": [
     {
+      "stable": "v0.7.10",
       "tested_release": "0.7.10-alpha.2 (local build, not published)",
       "build": "Local commit 70ff3dd combined Restore (#127) with profile cache isolation (#128), toolbar menu handling (#129) and suggested sort improvements (#130). All 38 selected patches succeeded on stock Sync 23033. The signed APK passed verification.",
       "overall": "Passed. The owner replied \"Everything passes\" to the five-check phone handoff covering profiles and Saved, toolbar menus, suggested sorting and load more, Restore on ordinary comments and posts, and gallery, video and inline image playback or display. No separate results were supplied.",
-      "promotion": "Stable publication has not been authorized."
+      "promotion": "The owner authorized stable publication as part of the pending housekeeping. The runtime source and tests match the phone-tested alpha.2 build. No public candidate was issued."
     },
     {
       "stable": "v0.7.9",

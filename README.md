@@ -12,13 +12,6 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
-## Unreleased toolbar fix
-
-**Sync: fix toolbar menu crashes** is selectable and enabled by default. When
-Sync detaches a top menu from its bottom sheet behavior, Material uses its
-existing view tint fallback. Attached sheets keep their normal appearance.
-Test Sort and More in feeds and comments with both menu positions.
-
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
@@ -65,6 +58,25 @@ maintainers yet; the tested route is ReVanced CLI (see
 [Apply the stable RVP](#apply-the-stable-rvp)).
 
 The rest of this page is version history and technical detail.
+
+## v0.7.10 Restore actions and stability fixes
+
+The [v0.7.10 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.10)
+offers **Restore comment** and **Restore post** on ordinary items as well as
+removed ones. Arctic Shift may have saved an earlier version of edited text.
+Reload the thread to see Reddit's current version.
+
+- **Sync: fix toolbar menu crashes** is enabled by default. Sort and More
+  use the view tint fallback when Sync detaches a top menu from its sheet
+  behavior. Attached sheets keep their normal appearance.
+- **Use /user/ endpoint** remains optional. Concurrent profile and Gold
+  requests now keep their different response types separate.
+- **Sync: use subreddit suggested comment sort** limits the cache to 500
+  subreddits, shares rate limits with load more and allows an immediate
+  retry after cancellation.
+
+Apply the 37 default patches to stock Sync 23033. Enabling **Use /user/
+endpoint** brings the total to 38. Check every selected patch for success.
 
 ## v0.7.9 profile history from Arctic Shift on demand
 
@@ -1136,11 +1148,11 @@ must also show success for every selected patch.
 
 ## Downloads
 
-- [Stable v0.7.9 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.9)
-- [Download patches.rvp](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.9/patches.rvp)
-- [Source ZIP](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.9/sync-gallery-comments-compat-v0.7.9-source.zip)
-- [SHA256SUMS](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.9/SHA256SUMS)
-- [build-info.json](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.9/build-info.json)
+- [Stable v0.7.10 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.10)
+- [Download patches.rvp](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/patches.rvp)
+- [Source ZIP](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/sync-gallery-comments-compat-v0.7.10-source.zip)
+- [SHA256SUMS](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/SHA256SUMS)
+- [build-info.json](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/build-info.json)
 - [Previous stable v0.7.8](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.8)
 - [Previous stable v0.7.7](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.7)
 - [Archived v0.7.7-rc.1 candidate](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.7-rc.1)
@@ -1200,7 +1212,7 @@ Releases up to v0.6.14 instead needed two passes: the official ReVanced Sync
 patches first, then this bundle on that output
 ([issue #70](https://github.com/TheLastWallaby/revanced-redditsync/issues/70)).
 
-## Included patches — cumulative v0.7.9
+## Included patches — cumulative v0.7.10
 
 Official ReVanced Sync patches, ported for build 23033 (see
 [v0.7.0](#v070-one-pass-patching-from-stock-sync-issue-70)): **Spoof client**,
@@ -2262,7 +2274,7 @@ New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
   tested a local build (0.7.9-alpha.1) on a phone and reported "Looks good";
   no per-check results were given.
 
-Changed since v0.7.9 (not in a release yet):
+New in [v0.7.10](#v0710-restore-actions-and-stability-fixes):
 
 - **Sync: restore comments from Arctic Shift** and **Sync: restore posts from
   Arctic Shift** now always offer their action. **Restore comment** is in the ⋯
@@ -2284,8 +2296,8 @@ Changed since v0.7.9 (not in a release yet):
   the row for ordinary, edited, deleted and removed comments and posts (never
   for a comment in the post sheet), with Sync's other rows unchanged, and
   restore a live post's archived text; both pass on Sync's real methods with
-  the stock APK, and `PatchInteractionTest` applies all 37 patches in both name
-  orders. Not checked on a phone.
+  the stock APK, and `PatchInteractionTest` applies all 38 patches in both name
+  orders. The phone report covers the combined build.
 
 Version 0.6 treats an ID as completed with no available comment only when both
 routes return HTTP 200, identify the expected post, and contain genuinely empty
@@ -2305,7 +2317,7 @@ tokens, headers, usernames, comment bodies, URLs and actual post/comment IDs.
    with the official ReVanced Sync patches.)
 2. Load the released `patches.rvp` (or `output/patches.rvp` after a local build)
    and apply the default patches: the eight ported official patches except Use
-   /user/ endpoint, plus this bundle's twenty-four. Set Spoof client's
+   /user/ endpoint, plus this bundle's thirty. Set Spoof client's
    `OAuth client ID` (and `Redirect URI`/`User-Agent` if needed). Check that
    each patch reports success.
 3. Sign the result with your own keystore. Matching the key used by your current
@@ -2327,7 +2339,7 @@ java -jar revanced-cli-6.0.0-all.jar patch \
   -p output/patches.rvp -b \
   -O "OAuth client ID=your-reddit-client-id" -e "Spoof client" \
   --keystore your-signing-key.keystore \
-  -o Sync-v23.06.30-compat-v0.7.9.apk \
+  -o Sync-v23.06.30-compat-v0.7.10.apk \
   Sync-v23.06.30-stock.apk
 ```
 
@@ -2497,6 +2509,10 @@ publication; it had no published candidate, and only overall results were given.
 Stable v0.7.9 builds `main` after the owner tested a local build of the same
 code on a phone (0.7.9-alpha.1), reported "Looks good" and authorized
 publication; it had no published candidate, and only an overall result was given.
+Stable v0.7.10 uses the same runtime source as local 0.7.10-alpha.2.
+The owner reported "Everything passes" for the combined phone checklist.
+No separate results were supplied for the five checks.
+
 These are checks of the supplied cases, not exhaustive Android/live Reddit tests.
 This standalone bundle does not represent a full upstream Gradle build.
 
