@@ -89,9 +89,18 @@ A source edit alone is not a completed fix.
 - Check all selected patch results and the private verification report: base
   checksum, original signing identity, preserved classes and unchanged resources/
   manifest. Current APK verification does not itself prove each patch succeeded.
+- Deliver every verified phone APK (alpha, candidate or stable; local or private
+  build) through the owner's Google Drive: copy it, under the builder's file name
+  (Sync-v23.06.30-compat-v<VERSION>.apk), into the "Sync APK" folder of the
+  Google Drive for desktop "My Drive" folder on the owner's computer. Do not upload
+  it through the Drive API/connector, which refuses the ~70 MB APK. Never overwrite
+  an existing file there; a rebuild of the same version needs a new version. Check
+  the copy's size matches the build output, and give its Drive file name in the
+  handoff. See docs/AUTOMATION.md "Delivering the APK through Google Drive".
 - Return the PR, passing CI run, candidate release, private build run and private
-  APK download links, plus concise numbered checks for the changed feature on the
-  phone. Keep personal APK links in the private handoff, not public PRs or release notes.
+  APK download links (or the Google Drive file name for a local build), plus concise
+  numbered checks for the changed feature on the phone. Keep personal APK links and
+  Drive locations in the private handoff, not public PRs or release notes.
 - Ask for a result per numbered check and record those results, or record that
   only an overall result was given, in validation-phone-tests.json.
 - Leave the stable release until the user confirms the candidate works on the
