@@ -1,3 +1,7 @@
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference;
+import com.android.tools.smali.dexlib2.Opcode;
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21c;
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction;
 import app.revanced.local.synccompat.SyncCompatPatchesKt;
 import app.revanced.patcher.patch.*;
 import com.android.tools.smali.smali.Smali;
@@ -53,6 +57,16 @@ public final class AnalyticsPatchTest {
                 "measurement_enabled_from_api", false) : Map.of())), "preferences at Firebase initialization");
     }
 
+    private static void reject(BytecodePatchContext context, ResourcePatchContext resources, String reason)
+            throws Throwable {
+        try {
+            SyncCompatPatchesKt.getDisableSyncAnalytics().getApply$patcher().invoke(context, resources);
+            throw new AssertionError("accepted " + reason);
+        } catch (Exception error) {
+            if (!(error instanceof PatchException)) throw error;
+            checks++;
+        }
+    }
     private static void patchTest() throws Throwable {
         Path scratch = Files.createTempDirectory("analytics-test");
         try {
@@ -70,21 +84,25 @@ public final class AnalyticsPatchTest {
             startup(context, app, true);
             startup(context, app, true);
             check(app.writes == 1, "provider opt-out persists");
-            try {
-                patch.getApply$patcher().invoke(context, resources);
-                throw new AssertionError("accepted duplicate startup hook");
-            } catch (Exception expected) { check(expected instanceof PatchException, "reject changed startup"); }
+            reject(context, resources, "duplicate startup hook");
 
-            var changed = new BytecodePatchContext(Path.of(options.outputDexFile).toFile(), scratch.toFile());
-            changed.getClassDefs().initializeCache$patcher();
-            var sdk = changed.getClassDefs().get("Lcom/google/android/gms/measurement/internal/zzhx;");
-            var api = changed.proxy(sdk).getMutableClass().getMethods().iterator().next();
-            api.getImplementation().removeInstruction(1); // SDK no longer writes the expected API key.
-            try {
-                patch.getApply$patcher().invoke(changed, resources);
-                throw new AssertionError("accepted missing measurement API key");
-            } catch (Exception expected) { check(expected instanceof PatchException, "reject changed SDK"); }
-            startup(changed, new App(), false);
+            for (String member : List.of("zzhx;->O", "zzew;->r")) {
+                var changed = new BytecodePatchContext(Path.of(options.outputDexFile).toFile(), scratch.toFile());
+                changed.getClassDefs().initializeCache$patcher();
+                String[] target = member.split("->");
+                var sdk = changed.getClassDefs().get("Lcom/google/android/gms/measurement/internal/" + target[0]);
+                var method = changed.proxy(sdk).getMutableClass().getMethods().stream()
+                        .filter(m -> m.getName().equals(target[1])).findFirst().orElseThrow();
+                var code = method.getImplementation();
+                int key = target[1].equals("r") ? 0 : 1;
+                var literal = (OneRegisterInstruction)
+                        code.getInstructions().get(key);
+                code.replaceInstruction(key, new BuilderInstruction21c(
+                        Opcode.CONST_STRING, literal.getRegisterA(),
+                        new ImmutableStringReference("changed")));
+                reject(changed, resources, member);
+                startup(changed, new App(), false);
+            }
         } finally {
             try (var paths = Files.walk(scratch)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);

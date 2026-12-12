@@ -3837,6 +3837,9 @@ val disableSyncAnalytics = bytecodePatch(
         val put = "Landroid/content/SharedPreferences\$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences\$Editor;"
         method(prefs, "h()V").requireReferences("com.google.android.gms.measurement.prefs",
             "Landroid/content/Context;->getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;")
+        method(prefs, "r()Ljava/lang/Boolean;").requireReferences("measurement_enabled",
+            "Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z")
+        method(sdk + "zzfr;", "x()I").requireReferences("$prefs->r()Ljava/lang/Boolean;")
         method(prefs, "s(Ljava/lang/Boolean;)V").requireReferences("measurement_enabled", put)
         method(sdk + "zzhx;", "O(Ljava/lang/Boolean;Z)V").requireReferences(
             "$prefs->s(Ljava/lang/Boolean;)V", "measurement_enabled_from_api", put)
