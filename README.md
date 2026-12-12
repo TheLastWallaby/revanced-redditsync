@@ -2049,8 +2049,10 @@ New in [v0.7.7](#v077-hidden-profile-history-suggested-comment-sort-and-faster-l
   - **Lookup.** The subreddit's sort comes from Reddit's
     `/r/<subreddit>/about.json`, asked with Sync's own Authorization and
     User-Agent only, at the same Reddit host as the comments request. It is
-    asked once per subreddit and kept for six hours (a failed lookup is asked
-    again after five minutes), so the first post you open in a subreddit costs
+    cached for up to six hours across the 500 most recent subreddits. Concurrent
+    lookups share a request. Cancellation leaves the next lookup free to retry.
+    These optional requests respect the same quota reserve and HTTP 429 backoff
+    as load more. Other failures wait five minutes. A cache miss normally costs
     one small extra request. It is asked from Sync's network thread just before
     the comments request, never on the main thread, and gives up after 2.5
     seconds; if it fails the comments load as before.

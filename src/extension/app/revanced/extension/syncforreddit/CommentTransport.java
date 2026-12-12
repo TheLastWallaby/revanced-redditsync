@@ -30,7 +30,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * taps cannot multiply the load. Only counters leave this class; URLs, IDs, bodies
  * and headers are never recorded.
  */
-final class CommentTransport {
+public final class CommentTransport {
     // Limits are non-final so the tests can shorten them.
     /** Extra HTTP requests one expansion may make, on top of Sync's own first request. */
     static int maxRequests = 32;
@@ -173,7 +173,7 @@ final class CommentTransport {
     }
 
     /** How long until a new request may start, reserving one request of quota when it can. */
-    private static long takeTurn() {
+    public static long takeTurn() {
         long sync = syncWait();
         synchronized (rateLock) {
             long current = now();
@@ -183,6 +183,13 @@ final class CommentTransport {
             if (quota >= 0) quota--;
             return 0;
         }
+    }
+
+    /** Shared by comment expansion and optional subreddit-sort lookups. */
+    public static void recordResponse(HttpURLConnection connection, int status, String url) {
+        observe(connection.getHeaderField("X-Ratelimit-Remaining"), connection.getHeaderField("X-Ratelimit-Reset"));
+        recordWithSync(connection, status, url);
+        if (status == 429) backoff(connection.getHeaderField("Retry-After"));
     }
 
     private static int authKey(Map<String, String> headers) {
@@ -298,13 +305,9 @@ final class CommentTransport {
                         connection.setRequestProperty(header.getKey(), header.getValue());
                     }
                     int status = connection.getResponseCode();
-                    observe(connection.getHeaderField("X-Ratelimit-Remaining"), connection.getHeaderField("X-Ratelimit-Reset"));
-                    recordWithSync(connection, status, url);
+                    recordResponse(connection, status, url);
                     lastStatus = status;
-                    if (status == 429) {
-                        backoff(connection.getHeaderField("Retry-After"));
-                        continue;
-                    }
+                    if (status == 429) continue;
                     if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
                         if (refreshAuth(sent)) continue;
                         throw new HttpStatusException(status);
