@@ -119,7 +119,7 @@ public final class AmazonLinkPatchTest {
     }
 
     /** Stand-ins for Android and Sync's services that record what a tap asks for. */
-    private static final class Sync {
+    static final class Sync {
         final BytecodePatchContext context;
         final DexRunner run;
         final List<String> events = new ArrayList<>();

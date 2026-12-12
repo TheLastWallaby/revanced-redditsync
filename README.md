@@ -12,6 +12,15 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Unreleased relative Markdown links (#137)
+
+**Sync: normalize Reddit links** resolves recognized `r/…` and `comments/…`
+destinations with or without the leading slash when Sync renders a link in a
+post or comment. The span keeps the original path, query and fragment.
+Taps use Sync's existing routing rules, including its limits on subreddit
+queries and in-page scrolling. The patch leaves link labels, literal text,
+code and external destinations alone.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
