@@ -1536,6 +1536,27 @@ val normalizeSyncRedditLinks = bytecodePatch(
                 it.methodRef()?.let { m -> m.definingClass == LINK_HELPER && m.name == "b" } == true
         } && !start.targeted(subreddit), "cold-start link handoff")
 
+        // Resolve the parsed href only. No Markdown text, code, labels or escapes are rewritten.
+        val renderer = mutable("Lnc/d;", "SyncHtmlToSpannedConverter")
+        val anchor = renderer.methods.singleOrNull {
+            it.name == "t" && it.parameterTypes == listOf("Loc/c;", "Lorg/xml/sax/Attributes;") &&
+                it.returnType == "V" && AccessFlags.STATIC.isSet(it.accessFlags)
+        } ?: throw PatchException("Unsupported Sync HTML anchor")
+        val body = anchor.code()
+        val read = body.singleIndex("anchor href") {
+            body[it].methodRef()?.toString() ==
+                "Lorg/xml/sax/Attributes;->getValue(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+        }
+        layout(renderer.sourceFile == "SyncHtmlToSpannedConverter.java" && anchor.hasString("href") &&
+            anchor.implementation!!.registerCount == 4 && body.getOrNull(read + 1)?.opcode == Opcode.MOVE_RESULT_OBJECT &&
+            body[read + 1].registerA() == 3 && body.getOrNull(read + 2)?.opcode == Opcode.NEW_INSTANCE &&
+            body.getOrNull(read + 3)?.methodRef()?.toString() == "Lnc/d\$h;-><init>(Ljava/lang/String;)V" &&
+            (body[read + 3] as FiveRegisterInstruction).registerD == 3, "Sync rendered anchor")
+
+        anchor.addInstructions(read + 2, """
+            invoke-static {p1}, $LINKS->anchor(Ljava/lang/String;)Ljava/lang/String;
+            move-result-object p1
+        """.trimIndent())
         // All layouts verified; edit.
         helper.addInstructions(hook, """
             invoke-static {p3}, $LINKS->normalize(Ljava/lang/String;)Ljava/lang/String;

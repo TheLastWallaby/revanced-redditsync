@@ -82,6 +82,31 @@ public final class LinkPatchTest {
         return value != null && !Boolean.FALSE.equals(value) && !Integer.valueOf(0).equals(value);
     }
 
+    /** Both post and comment bodies use SyncHtmlToSpannedConverter's anchor and CustomUrlSpan. */
+    private static String render(BytecodePatchContext context, String href) {
+        var attributes = new org.xml.sax.helpers.AttributesImpl();
+        attributes.addAttribute("", "href", "href", "CDATA", href);
+        var links = new ArrayList<String>();
+        DexRunner renderer = new DexRunner(context, (ref, args) -> {
+            if (ref.equals("Lorg/xml/sax/Attributes;->getValue(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"))
+                return ((org.xml.sax.Attributes) args[0]).getValue((String) args[1], (String) args[2]);
+            if (ref.equals("Lnc/d;->s(Loc/c;Ljava/lang/Object;)V")) {
+                links.add((String) ((DexRunner.SyncObject) args[1]).fields.get("a"));
+                return null;
+            }
+            return DexRunner.PASS;
+        }, LINKS);
+        renderer.call("Lnc/d;", "t", new DexRunner.SyncObject("Loc/c;"), attributes);
+        equal(1, links.size(), "one anchor marker");
+        return links.get(0);
+    }
+
+    private static String tap(BytecodePatchContext context, String href) {
+        var events = new AmazonLinkPatchTest.Sync(context).tap(render(context, href));
+        equal(1, events.size(), "one link action for " + href);
+        return events.get(0);
+    }
+
     public static void main(String[] args) throws Throwable {
         Path scratch = Files.createTempDirectory("sync-link-test");
         try {
@@ -89,7 +114,8 @@ public final class LinkPatchTest {
             SmaliOptions options = new SmaliOptions();
             options.apiLevel = 23;
             options.outputDexFile = dex.toString();
-            check(Smali.assemble(options, "tests/fixtures/links"), "assemble original fixtures");
+            check(Smali.assemble(options, "tests/fixtures/links", "tests/fixtures/markdown",
+                    "tests/fixtures/amazonlinks/CustomUrlSpan.smali"), "assemble original fixtures");
             BytecodePatchContext context = context(dex, scratch, "patched", args);
             Method helper = method(context, HELPER, "c", 10);
             Method gallery = method(context, TYPES, "q", 1);
@@ -104,8 +130,42 @@ public final class LinkPatchTest {
             check(truthy(execute(gallery, synthetic)), "original accepts synthetic gallery link");
             check(!truthy(execute(gallery, canonical)), "original gallery defect reproduced");
 
+            equal("open r/test", tap(context, "r/test"), "unpatched tap is relative");
             apply(context);
+            for (String link : List.of("r/test", "/r/test/?sort=new#top",
+                    "comments/abc123?context=2#comments", "/r/test/comments/abc123/title/def456/?a=%26&b=2#thing_t1_def456"))
+                equal("open https://www.reddit.com" + (link.startsWith("/") ? "" : "/") + link,
+                        tap(context, link), "relative anchor");
+            for (String link : List.of("//evil.invalid/r/test", "/r/../comments/abc", "/r/test/comments/abc/%2fhost/",
+                    "/r/test/comments/abc/..", "/r/test%5Cevil", "r//test", "#local", "https://example.org/r/test?x=$1#frag"))
+                equal(link, render(context, link), "untouched anchor");
+            for (String link : List.of("/r/test/comments/abc/%2fhost/", "/r/test/comments/abc/..",
+                    "/r/test/comments/abc/%2E%2E/", "/r/test/comments/abc/%255c/"))
+                equal(link, app.revanced.extension.synccompat.LinkNormalizer.normalize(link),
+                        "router cannot promote ambiguous relative href");
 
+            // Exercise the literal patch as well. Sync hands anchors to the SAX converter only
+            // after Markdown parsing, so the code span and escaped label stay outside the href.
+            String source = "`[code](r/other)` [price $12 \\path](comments/abc/?context=2)";
+            String prepared = MarkdownPatchTest.preprocess(context, source);
+            equal(source, prepared, "literal label and code survive preprocessing");
+            String destination = prepared.substring(prepared.lastIndexOf("](") + 2, prepared.length() - 1);
+            equal("open https://www.reddit.com/comments/abc/?context=2", tap(context, destination),
+                    "rendered discussion link after literal handling");
+
+            // Follow the actual span's tap into the patched LinkHelper, up to the share handoff.
+            for (String[] row : new String[][] {
+                    {"r/test/?sort=new#top", "https://www.reddit.com/r/test"},
+                    {"comments/abc123?context=2#comments", "https://www.reddit.com/comments/abc123/?context=2"},
+                    {"/r/test/comments/abc/version%2E0/def456/?context=3#thing_t1_def456",
+                            "https://www.reddit.com/r/test/comments/abc/_/def456/?context=3"}}) {
+                String event = tap(context, row[0]);
+                equal("open https://www.reddit.com" + (row[0].startsWith("/") ? "" : "/") + row[0], event,
+                        "rendered href includes original suffix");
+                FixSLinksPatch.received = null;
+                execute(helper, null, null, null, event.substring("open ".length()), null, null, null, false, false, false);
+                equal(row[1], FixSLinksPatch.received, "native route from rendered anchor");
+            }
             // LinkHelper: normalize p3 before the inherited share-link hook, change nothing else.
             List<Instruction> code = instructions(helper);
             int link = helper.getImplementation().getRegisterCount() - 10 + 3;

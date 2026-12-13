@@ -861,6 +861,15 @@ rebuilds the runtime code from the tested
 [v0.6.8-rc.1 candidate](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.6.8-rc.1).
 Rebuild from the prepared base and check all eight named patch results.
 
+## Unreleased relative Markdown links (#137)
+
+**Sync: normalize Reddit links** resolves recognized `r/…` and `comments/…`
+destinations with or without the leading slash when Sync renders a link in a
+post or comment. The span keeps the original path, query and fragment.
+Taps use Sync's existing routing rules, including its limits on subreddit
+queries and in-page scrolling. The patch leaves link labels, literal text,
+code and external destinations alone.
+
 ## v0.6.7 literal Markdown replacements (issue #2)
 
 Adds the selectable **Sync: preserve literal Markdown replacements** patch for

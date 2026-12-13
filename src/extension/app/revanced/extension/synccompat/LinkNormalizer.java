@@ -74,6 +74,30 @@ public final class LinkNormalizer {
         }
     }
 
+    /** Resolve only rendered discussion anchors. Preserve the exact href suffix on the span. */
+    public static String anchor(String href) {
+        if (href == null || href.length() > MAX_INPUT) return href;
+        String path = href.startsWith("/") ? href : "/" + href;
+        if (!path.startsWith("/r/") && !path.startsWith("/comments/")) return href;
+        try {
+            return canonical(path, false) == null ? href : WEB + path;
+        } catch (RuntimeException invalid) {
+            return href;
+        }
+    }
+
+    private static boolean ambiguousPath(URI uri) {
+        String raw = uri.getRawPath();
+        if (raw == null || !raw.equals(uri.normalize().getRawPath())) return true;
+        // Reject encoded separators, dot segments and another level of escaping.
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (lower.contains("%2f") || lower.contains("%5c") || lower.contains("%25")) return true;
+        for (String segment : uri.getPath().split("/")) {
+            if (segment.equals(".") || segment.equals("..")) return true;
+        }
+        return false;
+    }
+
     /** The canonical gallery form, which Sync's gallery request already understands. */
     public static boolean isGalleryLink(String value) {
         return value != null && GALLERY.matcher(value).matches();
@@ -114,6 +138,7 @@ public final class LinkNormalizer {
         }
         String scheme = uri.getScheme();
         String host = uri.getHost();
+        if (value.startsWith("/") && ambiguousPath(uri)) return null;
         if (uri.isOpaque() || host == null || uri.getRawUserInfo() != null
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) return null;
         int port = uri.getPort();

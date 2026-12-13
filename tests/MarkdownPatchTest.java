@@ -37,6 +37,12 @@ public final class MarkdownPatchTest {
         SyncCompatPatchesKt.getPreserveSyncMarkdownLiterals().getApply$patcher().invoke(context, resources);
     }
 
+    static String preprocess(BytecodePatchContext context, String source) throws Throwable {
+        apply(context);
+        Object code = execute(method(context, "Ld7/f;", "e"), source);
+        return (String) execute(method(context, "Ld7/f;", "g"), code);
+    }
+
     public static void main(String[] args) throws Throwable {
         Path scratch = Files.createTempDirectory("sync-markdown-test");
         try {
