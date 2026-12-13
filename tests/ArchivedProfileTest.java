@@ -103,6 +103,7 @@ public final class ArchivedProfileTest {
             overview();
             sections();
             restart();
+            recovery();
             failures();
             limits();
             onDemand();
@@ -455,6 +456,51 @@ public final class ArchivedProfileTest {
 
     // ---- Failures keep Reddit's answer ----
 
+    private static void recovery() {
+        ArchivedProfile.reset();
+        TOASTS.clear();
+        SEEN.clear();
+        answer = exchange -> {
+            if (SEEN.size() == 1) json(503, "down").send(exchange);
+            else ARCHIVE.send(exchange);
+        };
+        NetworkResponse empty = reddit(HIDDEN);
+        NetworkResponse page = ArchivedProfile.response(OVERVIEW, empty);
+        check(page != empty, "temporary HTTP 503 should recover automatically, requests " + SEEN);
+        equal(3, SEEN.size(), "two post attempts and one comment search");
+        equal(SEEN.get(0).toString(), SEEN.get(1).toString(), "same lookup retried");
+        SEEN.clear();
+        TOASTS.clear();
+        answer = exchange -> {
+            if (SEEN.size() == 2) json(502, "down").send(exchange);
+            else ARCHIVE.send(exchange);
+        };
+        check(ArchivedProfile.response(OVERVIEW, empty) != empty, "comment search recovers");
+        equal(3, SEEN.size(), "successful post search is retained");
+        equal(ArchivedProfile.COMMENTS, SEEN.get(2).path, "only comments retried");
+        equal(List.of(ArchivedProfile.SHOWING), TOASTS, "no intermediate error");
+
+        SEEN.clear();
+        answer = exchange -> {
+            exchange.getResponseHeaders().add("Retry-After", "60");
+            json(429, "slow down").send(exchange);
+        };
+        check(ArchivedProfile.response(OVERVIEW, empty) == empty, "long rate limit keeps Reddit");
+        equal(1, SEEN.size(), "never retry before server allows");
+
+        SEEN.clear();
+        TOASTS.clear();
+        var request = new com.android.volley.toolbox.StringRequest(OVERVIEW, null, null);
+        ArchivedProfile.begin(request, OVERVIEW);
+        answer = exchange -> {
+            request.cancel();
+            json(503, "down").send(exchange);
+        };
+        check(ArchivedProfile.response(request, OVERVIEW, empty) == null, "cancelled failure discarded");
+        equal(1, SEEN.size(), "no retries after cancellation");
+        check(TOASTS.isEmpty(), "no stale failure message");
+    }
+
     private static void failures() {
         String unreachable = ArchivedProfile.UNAVAILABLE;
         Object[][] cases = {
@@ -471,12 +517,14 @@ public final class ArchivedProfileTest {
             }},
         };
         for (Object[] row : cases) {
+            SEEN.clear();
             answer = (Answer) row[1];
             ArchivedProfile.reset();
             TOASTS.clear();
             NetworkResponse empty = reddit(HIDDEN);
             check(ArchivedProfile.response(OVERVIEW, empty) == empty, "Reddit's answer kept for " + row[0]);
             equal(List.of(unreachable), TOASTS, "message for " + row[0]);
+            equal(List.of("HTTP 503", "HTTP 429").contains(row[0]) ? 3 : 1, SEEN.size(), "attempts for " + row[0]);
         }
         check(OTHER_HOST.isEmpty(), "redirect targets never requested: " + OTHER_HOST);
 

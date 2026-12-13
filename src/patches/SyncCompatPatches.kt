@@ -2580,9 +2580,8 @@ private val syncArchiveHooks = bytecodePatch {
 }
 
 val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
-    use = false,
     name = "Sync: show hidden profile history from Arctic Shift",
-    description = "When Reddit answers a profile's Overview, Comments or Submitted tab with nothing, as it does for users who " +
+    description = "Enabled by default. When Reddit answers a profile's Overview, Comments or Submitted tab with nothing, as it does for users who " +
         "hide their posts and comments, show that user's posts and comments archived by Arctic Shift instead, newest first, " +
         "read by Sync's own parser, with a message saying where they come from. Every other listing is unchanged. Only the " +
         "username (and, when scrolling, a timestamp or one post or comment ID) is sent, over HTTPS, without Reddit " +

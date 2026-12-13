@@ -90,7 +90,17 @@ No separate measurement-host capture was reported for this release.
 Versions through v0.7.10
 enable automatic fallback whenever on-demand history is selected.
 Starting with v0.7.11, choose the two patches independently when patching stock Sync.
-On-demand history is enabled by default. Automatic profile lookups are opt-in.
+In v0.7.11 automatic lookups are opt-in. The next build enables both patches
+by default. An empty Overview, Comments or Submitted tab triggers a lookup.
+An empty tab can also mean the user has no history. Arctic Shift receives
+the profile username and sees your IP address. If Reddit returns any items,
+use **Show Arctic Shift archive** to check for partially hidden history.
+
+Automatic and on-demand profile lookups retry temporary connection errors and
+HTTP 408, 429, 500, 502, 503 and 504 up to twice within the original 15 seconds
+per lookup. Sync waits 0.5 then 1 second, or longer if the server requests it.
+If the requested wait exceeds the budget, Sync stops. A successful empty
+archive result ends the lookup immediately.
 
 | On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
 | --- | --- | --- |
@@ -1293,8 +1303,7 @@ Official ReVanced Sync patches, ported for build 23033 (see
 **Fix Redgifs API**, **Fix post thumbnails**, **Fix video downloads** and
 **Use /user/ endpoint** (off by default).
 
-This bundle's own patches include 30 enabled by default and one opt-in
-automatic profile lookup.
+All 31 of this bundle's own patches are enabled by default in the next build.
 
 - **Sync: turn off Google Analytics** disables usage measurement before
   Firebase initializes and leaves crash reporting under the user's control.
@@ -2055,7 +2064,7 @@ New in [v0.7.7](#v077-hidden-profile-history-suggested-comment-sort-and-faster-l
   as removed was confirmed restorable end to end: the probe could not read
   Reddit's own view anonymously.
 
-- **Sync: show hidden profile history from Arctic Shift** (off by default since v0.7.11,
+- **Sync: show hidden profile history from Arctic Shift** (off by default in v0.7.11,
   [issue #115](https://github.com/TheLastWallaby/revanced-redditsync/issues/115)).
   Since June 2025 Reddit lets users hide their posts and comments from their
   profile. Their **Overview**, **Comments** and **Submitted** tabs in Sync then

@@ -363,7 +363,7 @@ public final class ArchivedProfile {
     private static byte[] page(Listing listing, View current, Object request) throws IOException {
         Long boundary = null;
         if (listing.after != null) {
-            boundary = created(listing.after, current);
+            boundary = created(listing.after, current, request);
             if (boundary == null) return null;
         }
         Set<String> served = new HashSet<>();
@@ -375,9 +375,9 @@ public final class ArchivedProfile {
         List<Item> items = new ArrayList<>();
         boolean more = false;
         if (obsolete(current, request)) return null;
-        if (listing.section != Section.COMMENTS) more |= search(POSTS, "t3", listing, boundary, served, items);
+        if (listing.section != Section.COMMENTS) more |= search(POSTS, "t3", listing, boundary, served, items, current, request);
         if (obsolete(current, request)) return null;
-        if (listing.section != Section.SUBMITTED) more |= search(COMMENTS, "t1", listing, boundary, served, items);
+        if (listing.section != Section.SUBMITTED) more |= search(COMMENTS, "t1", listing, boundary, served, items, current, request);
         Collections.sort(items, (a, b) -> Long.compare(b.created, a.created));
         List<Item> page = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -410,12 +410,13 @@ public final class ArchivedProfile {
      * returned a full page. Items from the same second as that item are asked for too, and kept unless
      * an earlier page of this scroll served them.
      */
-    private static boolean search(String path, String kind, Listing listing, Long boundary, Set<String> served, List<Item> items)
+    private static boolean search(String path, String kind, Listing listing, Long boundary, Set<String> served, List<Item> items,
+                                  View current, Object request)
             throws IOException {
         String user = listing.user;
         String url = "https://" + HOST + path + "?author=" + user + "&limit=" + PAGE + "&sort=desc"
                 + (boundary == null ? "" : "&before=" + (boundary + 1));
-        JSONArray data = data(fetch(url, path));
+        JSONArray data = data(fetch(url, path, current, request));
         for (int n = 0; n < data.length(); n++) {
             JSONObject item = data.optJSONObject(n);
             if (item == null) continue;
@@ -436,13 +437,13 @@ public final class ArchivedProfile {
     }
 
     /** created_utc of an item an earlier archived page ended with, or null when it is unknown. */
-    private static Long created(String fullname, View current) throws IOException {
+    private static Long created(String fullname, View current, Object request) throws IOException {
         Long known = current.created.get(fullname);
         if (known != null) return known;
         Matcher name = FULLNAME.matcher(fullname);
         if (!name.matches()) return null;
         String path = name.group(1).equals("t3") ? POST_IDS : COMMENT_IDS;
-        JSONArray data = data(fetch("https://" + HOST + path + "?ids=" + name.group(2) + "&fields=id,created_utc", path));
+        JSONArray data = data(fetch("https://" + HOST + path + "?ids=" + name.group(2) + "&fields=id,created_utc", path, current, request));
         for (int n = 0; n < data.length(); n++) {
             JSONObject item = data.optJSONObject(n);
             long created = item == null ? -1 : item.optLong("created_utc", -1);
@@ -464,22 +465,54 @@ public final class ArchivedProfile {
         }
     }
 
-    /** The archive's answer; other hosts, statuses, oversized bodies and connection errors throw. */
-    static String fetch(String url, String path) throws IOException {
+    // Retry only the failed lookup. Keep all attempts within the original call budget.
+    private static String fetch(String url, String path, View current, Object owner) throws IOException {
         Request request = new Request.Builder().url(url).get()
                 .header("Accept", "application/json").header("User-Agent", "sync_for_reddit").build();
-        Response response = client().newCall(request).execute();
-        try {
-            HttpUrl seen = response.request().url();
-            if (!seen.isHttps() || !HOST.equals(seen.host()) || !path.equals(seen.encodedPath()))
-                throw new IOException("Unexpected archive URL");
-            if (response.code() != 200) throw new IOException("Archive answered HTTP " + response.code());
-            ResponseBody body = response.body();
-            if (body == null) throw new IOException("Empty archive answer");
-            return read(body);
-        } finally {
-            response.close();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CALL_TIMEOUT_MS);
+        long delay = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (obsolete(current, owner) || delay >= remainingMillis(deadline)) break;
+            if (delay > 0) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted archive retry", interrupted);
+                }
+            }
+            long remaining = remainingMillis(deadline);
+            if (remaining <= 0 || obsolete(current, owner) || Thread.currentThread().isInterrupted()) break;
+            delay = 500L << attempt;
+            OkHttpClient bounded = client().newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS).build();
+            try (Response response = bounded.newCall(request).execute()) {
+                HttpUrl seen = response.request().url();
+                if (!seen.isHttps() || !HOST.equals(seen.host()) || !path.equals(seen.encodedPath()))
+                    throw new IOException("Unexpected archive URL");
+                int code = response.code();
+                if (code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504) {
+                    String retryAfter = response.header("Retry-After");
+                    if (retryAfter != null) {
+                        // A date or a longer wait is outside this short interactive retry policy.
+                        if (!retryAfter.matches("[0-9]{1,2}")) break;
+                        delay = Math.max(delay, Long.parseLong(retryAfter) * 1000);
+                    }
+                    continue;
+                }
+                if (code != 200) throw new IOException("Archive answered HTTP " + code);
+                ResponseBody body = response.body();
+                if (body == null) throw new IOException("Empty archive answer");
+                return read(body);
+            } catch (java.net.SocketException | java.net.SocketTimeoutException | java.net.UnknownHostException
+                    | java.io.EOFException transientFailure) {
+                // A dropped connection or read timeout may recover while there is still time.
+            }
         }
+        throw new IOException("Archive lookup stopped");
+    }
+
+    private static long remainingMillis(long deadline) {
+        return TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
     }
 
     private static String read(ResponseBody body) throws IOException {
