@@ -97,8 +97,10 @@ the profile username and sees your IP address. If Reddit returns any items,
 use **Show Arctic Shift archive** to check for partially hidden history.
 
 Automatic and on-demand profile lookups retry temporary connection errors and
-HTTP 408, 429, 500, 502, 503 and 504 up to twice within the original 15 seconds
-per lookup. Sync waits 0.5 then 1 second, or longer if the server requests it.
+HTTP 408, 429, 500, 502, 503 and 504 up to twice. Sync also retries incomplete
+replies and HTTP 200 responses missing the expected data array. Each attempt
+has 15 seconds, with 30 seconds total per lookup so a timeout leaves room to
+retry. Sync waits 0.5 then 1 second, or longer if the server requests it.
 If the requested wait exceeds the budget, Sync stops. A successful empty
 archive result ends the lookup immediately.
 

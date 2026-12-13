@@ -416,7 +416,7 @@ public final class ArchivedProfile {
         String user = listing.user;
         String url = "https://" + HOST + path + "?author=" + user + "&limit=" + PAGE + "&sort=desc"
                 + (boundary == null ? "" : "&before=" + (boundary + 1));
-        JSONArray data = data(fetch(url, path, current, request));
+        JSONArray data = fetch(url, path, current, request);
         for (int n = 0; n < data.length(); n++) {
             JSONObject item = data.optJSONObject(n);
             if (item == null) continue;
@@ -443,7 +443,7 @@ public final class ArchivedProfile {
         Matcher name = FULLNAME.matcher(fullname);
         if (!name.matches()) return null;
         String path = name.group(1).equals("t3") ? POST_IDS : COMMENT_IDS;
-        JSONArray data = data(fetch("https://" + HOST + path + "?ids=" + name.group(2) + "&fields=id,created_utc", path, current, request));
+        JSONArray data = fetch("https://" + HOST + path + "?ids=" + name.group(2) + "&fields=id,created_utc", path, current, request);
         for (int n = 0; n < data.length(); n++) {
             JSONObject item = data.optJSONObject(n);
             long created = item == null ? -1 : item.optLong("created_utc", -1);
@@ -455,24 +455,14 @@ public final class ArchivedProfile {
         return null;
     }
 
-    private static JSONArray data(String text) throws IOException {
-        try {
-            JSONArray data = new JSONObject(text).optJSONArray("data");
-            if (data == null) throw new IOException("Archive answered without data");
-            return data;
-        } catch (JSONException malformed) {
-            throw new IOException("Malformed archive answer");
-        }
-    }
-
-    // Retry only the failed lookup. Keep all attempts within the original call budget.
-    private static String fetch(String url, String path, View current, Object owner) throws IOException {
+    // A full call timeout must leave time for a fresh attempt, just like a manual refresh.
+    private static JSONArray fetch(String url, String path, View current, Object owner) throws IOException {
         Request request = new Request.Builder().url(url).get()
                 .header("Accept", "application/json").header("User-Agent", "sync_for_reddit").build();
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CALL_TIMEOUT_MS);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2 * CALL_TIMEOUT_MS);
         long delay = 0;
         for (int attempt = 0; attempt < 3; attempt++) {
-            if (obsolete(current, owner) || delay >= remainingMillis(deadline)) break;
+            if (obsolete(current, owner) || Thread.currentThread().isInterrupted() || delay >= remainingMillis(deadline)) break;
             if (delay > 0) {
                 try {
                     Thread.sleep(delay);
@@ -484,7 +474,7 @@ public final class ArchivedProfile {
             long remaining = remainingMillis(deadline);
             if (remaining <= 0 || obsolete(current, owner) || Thread.currentThread().isInterrupted()) break;
             delay = 500L << attempt;
-            OkHttpClient bounded = client().newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS).build();
+            OkHttpClient bounded = client().newBuilder().callTimeout(Math.min(remaining, CALL_TIMEOUT_MS), TimeUnit.MILLISECONDS).build();
             try (Response response = bounded.newCall(request).execute()) {
                 HttpUrl seen = response.request().url();
                 if (!seen.isHttps() || !HOST.equals(seen.host()) || !path.equals(seen.encodedPath()))
@@ -501,11 +491,14 @@ public final class ArchivedProfile {
                 }
                 if (code != 200) throw new IOException("Archive answered HTTP " + code);
                 ResponseBody body = response.body();
-                if (body == null) throw new IOException("Empty archive answer");
-                return read(body);
-            } catch (java.net.SocketException | java.net.SocketTimeoutException | java.net.UnknownHostException
-                    | java.io.EOFException transientFailure) {
-                // A dropped connection or read timeout may recover while there is still time.
+                if (body == null) continue;
+                // The archive can return HTTP 200 with a timeout error instead of a listing.
+                // An empty array is a successful lookup and must never trigger another request.
+                JSONArray data = new JSONObject(read(body)).optJSONArray("data");
+                if (data != null) return data;
+            } catch (java.net.SocketException | java.io.InterruptedIOException | java.net.UnknownHostException
+                    | java.io.EOFException | JSONException transientFailure) {
+                // Retry a dropped connection, a call timeout or a truncated JSON response.
             }
         }
         throw new IOException("Archive lookup stopped");

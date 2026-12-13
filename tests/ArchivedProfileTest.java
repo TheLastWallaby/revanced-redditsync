@@ -460,11 +460,34 @@ public final class ArchivedProfileTest {
         ArchivedProfile.reset();
         TOASTS.clear();
         SEEN.clear();
+        NetworkResponse empty = reddit(HIDDEN);
+        for (String failure : List.of("archive timeout", "call deadline", "truncated reply")) {
+            long call = ArchivedProfile.CALL_TIMEOUT_MS;
+            try {
+                if (failure.equals("call deadline")) ArchivedProfile.CALL_TIMEOUT_MS = 1200;
+                ArchivedProfile.reset();
+                SEEN.clear();
+                TOASTS.clear();
+                answer = exchange -> {
+                    if (SEEN.size() != 1) ARCHIVE.send(exchange);
+                    else if (failure.equals("call deadline")) Thread.sleep(3000);
+                    else if (failure.equals("truncated reply")) send(exchange, 200, "{");
+                    else send(exchange, 200, "{\"data\":null,\"error\":\"Timeout\"}");
+                };
+                check(ArchivedProfile.response(OVERVIEW, empty) != empty, failure + " should recover without a manual refresh");
+                equal(3, SEEN.size(), failure + " retries once and then loads comments");
+                equal(List.of(ArchivedProfile.SHOWING), TOASTS, "only the recovered page is announced");
+            } finally {
+                ArchivedProfile.CALL_TIMEOUT_MS = call;
+                ArchivedProfile.reset();
+            }
+        }
+        SEEN.clear();
+        TOASTS.clear();
         answer = exchange -> {
             if (SEEN.size() == 1) json(503, "down").send(exchange);
             else ARCHIVE.send(exchange);
         };
-        NetworkResponse empty = reddit(HIDDEN);
         NetworkResponse page = ArchivedProfile.response(OVERVIEW, empty);
         check(page != empty, "temporary HTTP 503 should recover automatically, requests " + SEEN);
         equal(3, SEEN.size(), "two post attempts and one comment search");
@@ -524,7 +547,7 @@ public final class ArchivedProfileTest {
             NetworkResponse empty = reddit(HIDDEN);
             check(ArchivedProfile.response(OVERVIEW, empty) == empty, "Reddit's answer kept for " + row[0]);
             equal(List.of(unreachable), TOASTS, "message for " + row[0]);
-            equal(List.of("HTTP 503", "HTTP 429").contains(row[0]) ? 3 : 1, SEEN.size(), "attempts for " + row[0]);
+            equal(List.of("HTTP 404", "redirect").contains(row[0]) ? 1 : 3, SEEN.size(), "attempts for " + row[0]);
         }
         check(OTHER_HOST.isEmpty(), "redirect targets never requested: " + OTHER_HOST);
 
