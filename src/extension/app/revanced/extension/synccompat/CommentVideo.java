@@ -163,6 +163,8 @@ public final class CommentVideo {
         boolean makeFitted(File poster, File fitted, int width, int height);
         /** Runs on Sync's main thread, where image loads must start. */
         void post(Runnable runnable);
+        /** Check the actual spans still displayed by a recycled row on the UI thread. */
+        boolean owns(Object view, Object span);
         /** Repaint a bound view after a cached/synchronous replacement also completes. */
         void invalidate(Object view);
         /** Rebuild text metrics after a ReplacementSpan changes its width/height. */
@@ -531,12 +533,21 @@ public final class CommentVideo {
             // Unknown spans can still use their loader; the patch validates nb.c's real field.
         }
         try {
+            if (owner != null && (boundView == null || !platform.owns(boundView, span))) {
+                binding = null; // Skip the redraw in finally too.
+                return;
+            }
             if (width > 0 && height > 0 && canResize(span)) {
                 resized = Boolean.TRUE.equals(span.getClass().getMethod(SPAN_RESIZE, int.class, int.class)
                         .invoke(span, width, height));
             }
             Method method = span.getClass().getMethod(SPAN_LOAD, String.class);
-            method.invoke(span, path);
+            InlineMediaFallback.replacing.set(span);
+            try {
+                method.invoke(span, path);
+            } finally {
+                InlineMediaFallback.replacing.remove();
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // The span keeps its current image.
         } finally {
@@ -1211,6 +1222,11 @@ public final class CommentVideo {
 
         private android.os.Handler main;
 
+        @Override public boolean owns(Object view, Object span) {
+            if (!(view instanceof android.widget.TextView)) return false;
+            CharSequence text = ((android.widget.TextView) view).getText();
+            return text instanceof android.text.Spanned && ((android.text.Spanned) text).getSpanStart(span) >= 0;
+        }
         @Override public synchronized void post(Runnable runnable) {
             if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
             main.post(runnable);

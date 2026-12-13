@@ -100,12 +100,12 @@ public final class VideoSpanRefreshTest {
         int invalidations = platform.invalidated.size();
         Span detached = new Span(null);
         CommentVideo.load(detached, "detached.jpg");
-        check(detached.loads == 1 && detached.c == null, "detached span still loads safely");
+        check(detached.loads == 0 && detached.c == null, "detached span skips stale loads");
         Span collected = new Span(visible);
         collected.c.clear();
         WeakReference<View> cleared = collected.c;
         CommentVideo.load(collected, "collected.jpg");
-        check(collected.c == cleared && collected.c.get() == null, "cleared weak reference stays weak");
+        check(collected.loads == 0 && collected.c == cleared && collected.c.get() == null, "cleared weak reference stays weak");
         check(platform.invalidated.size() == invalidations, "no redraw for a missing or collected view");
 
         CommentVideoTest.FakeSpan noOwnerField = new CommentVideoTest.FakeSpan();

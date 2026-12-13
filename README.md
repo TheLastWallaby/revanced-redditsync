@@ -1095,6 +1095,16 @@ Sync. Reddit appears not to report its current awards in the fields Sync reads,
 so the awards sheets and the Open on Reddit row were not exercised on a device.
 Reddit's live award fields were not checked directly.
 
+## Unreleased comment media fallback (#140)
+
+If Sync cannot draw an inline preview, **Open media** marks the original
+link in the same space. Tapping it follows Sync's existing link action.
+The label adds no retries or network requests. If the original is also
+unavailable, the comment text and replies remain usable. Queued video
+posters check that the row still contains their span before resizing it.
+This applies with either inline comment media or comment video previews
+enabled. Android layout and scrolling still need phone verification.
+
 ## v0.6.2 inline comment media fix
 
 Adds **Sync: improve inline comment media** for [issue #8](https://github.com/TheLastWallaby/revanced-redditsync/issues/8).

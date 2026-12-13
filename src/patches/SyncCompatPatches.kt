@@ -545,12 +545,66 @@ fun preserveSyncCommentImageUrls(parser: MutableClassDef) {
     parse.replaceInstruction(height + 4, "move-object v1, v0")
 }
 
+@Throws(PatchException::class)
+fun installInlineFailure(span: MutableClassDef) {
+    val drawable = "Landroid/graphics/drawable/Drawable;"
+    val failure = span.methods.singleOrNull {
+        it.name == "f" && it.parameterTypes == listOf(drawable) && it.returnType == "V" &&
+            !AccessFlags.STATIC.isSet(it.accessFlags)
+    } ?: throw PatchException("Unsupported inline image failure method")
+    val code = failure.implementation!!.instructions
+    val fields = span.fields.map { "${it.name}:${it.type}" }
+    layout(span.type == "Lnb/c;" && span.sourceFile == "EmoteImageSpan.java" &&
+        fields.containsAll(listOf("c:Ljava/lang/ref/WeakReference;", "s:I", "t:I")) &&
+        code.any { it.stringValue() == "Load failed: " } &&
+        listOf("o($drawable)V", "l()V", "d()V").all { signature ->
+            code.any { it.methodRef()?.toString() == "Lnb/c;->$signature" }
+        }, "inline image failure")
+    val ready = span.methods.singleOrNull {
+        it.name == "n" && it.parameterTypes == listOf(drawable, "Lv3/d;") && it.returnType == "V" &&
+            !AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation?.registerCount == 4 &&
+            it.implementation!!.instructions.any { i -> i.methodRef()?.toString() == "Lnb/c;->o($drawable)V" }
+    } ?: throw PatchException("Unsupported inline image success method")
+    ready.addInstructionsWithLabels(0, """
+        iget-object v0, p0, Lnb/c;->c:Ljava/lang/ref/WeakReference;
+        invoke-static {p0, v0}, Lapp/revanced/extension/synccompat/InlineMediaFallback;->current(Ljava/lang/Object;Ljava/lang/ref/WeakReference;)Z
+        move-result v0
+        if-nez v0, :current
+        return-void
+    """.trimIndent(), ExternalLabel("current", ready.implementation!!.instructions.first()))
+    failure.resetBody(5, """
+        iget-object v0, p0, Lnb/c;->c:Ljava/lang/ref/WeakReference;
+        iget v1, p0, Lnb/c;->s:I
+        iget v2, p0, Lnb/c;->t:I
+        invoke-static {p0, v0, v1, v2}, Lapp/revanced/extension/synccompat/InlineMediaFallback;->failed(Ljava/lang/Object;Ljava/lang/ref/WeakReference;II)$drawable
+        move-result-object v0
+        invoke-virtual {p0, v0}, Lnb/c;->o($drawable)V
+        invoke-direct {p0}, Lnb/c;->l()V
+        if-nez v0, :done
+        invoke-direct {p0}, Lnb/c;->d()V
+        :done
+        return-void
+    """.trimIndent())
+}
+
+private val inlineMediaFailure = bytecodePatch {
+    dependsOn(extensionPatch)
+    apply {
+        val target = classes.singleOrNull { it.type == "Lnb/c;" }
+            ?: throw PatchException("Missing Sync inline image span")
+        layout(classes.any { it.type == CUSTOM_URL_SPAN && it.sourceFile == "CustomUrlSpan.java" &&
+            it.methods.any { m -> m.name == "onClick" && m.parameterTypes == listOf("Landroid/view/View;") } },
+            "inline media tap target")
+        installInlineFailure(proxy(target).mutableClass)
+    }
+}
+
 val improveSyncCommentMedia = bytecodePatch(
     name = "Sync: improve inline comment media",
     description = "Size Reddit comment pictures from URL parameters in any order or from media_metadata, preserving aspect ratio, reply width and signed links; draw Giphy links inline from media_metadata; inline WebP and other parsed picture formats; keep malformed Giphy markers usable.",
 ) {
     compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
-    dependsOn(extensionPatch)
+    dependsOn(inlineMediaFailure)
     apply {
         val target = classes.singleOrNull { it.type == "Lnc/d;" && it.sourceFile == "SyncHtmlToSpannedConverter.java" }
             ?: throw PatchException("Expected Sync comment HTML converter was not found. This patch targets build 23033 only.")
@@ -751,7 +805,7 @@ val showSyncCommentVideoPreviews = bytecodePatch(
     description = "Draw Reddit-hosted and Imgur MP4/gifv comment videos as a still frame with a play button within the reply width, and open reddit.com/link/.../video/... links in Sync's video viewer instead of a browser redirect to a missing post.",
 ) {
     compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
-    dependsOn(extensionPatch, fixSLinksPatch)
+    dependsOn(inlineMediaFailure, fixSLinksPatch)
     apply {
         val helper = classes.singleOrNull { it.type == "Ly7/b;" && it.sourceFile == "LinkHelper.java" }
             ?: throw PatchException("Expected Sync LinkHelper was not found. This patch targets build 23033 only.")
