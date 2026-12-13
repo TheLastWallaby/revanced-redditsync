@@ -12,20 +12,6 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
-## Google Analytics opt-out (#104)
-
-**Sync: turn off Google Analytics** is selectable and enabled by default.
-Before Firebase initializes, it sets the measurement SDK's `measurement_enabled`
-and `measurement_enabled_from_api` preferences to false. It leaves Crashlytics
-under Sync's own switch. Remote Config and the Delete Firebase installation ID
-action remain available. Firebase can still make network requests. This patch
-does not erase prior events or change the manifest or resources.
-
-The flags survive an app update, even one that omits the patch. To restore the
-SDK defaults, install a build without this patch and clear Sync's app storage.
-That also signs you out and removes local settings. Back up what you need first.
-Fresh-install and upgrade traffic have yet to be checked on a phone.
-
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and
@@ -73,11 +59,37 @@ maintainers yet; the tested route is ReVanced CLI (see
 
 The rest of this page is version history and technical detail.
 
-## Unreleased manual-only Arctic Shift profile history (#136)
+## v0.7.11 Privacy, profile history and media links
 
-This option requires the PR bundle. Released versions through v0.7.10
+The [v0.7.11 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.11)
+disables Google Analytics by default and makes automatic Arctic Shift profile
+lookups opt-in. Switching accounts or profiles clears archive selection and
+paging state (#135). This release also resolves relative discussion links and
+improves fallbacks for unavailable media.
+
+The owner reported an overall phone pass for local v0.7.11-rc.1. The stable
+build uses the same runtime code and patch defaults. See
+[phone results](validation-phone-tests.json) for the limits of this check.
+
+### Google Analytics opt-out (#104)
+
+**Sync: turn off Google Analytics** is selectable and enabled by default.
+Before Firebase initializes, it sets the measurement SDK's `measurement_enabled`
+and `measurement_enabled_from_api` preferences to false. It leaves Crashlytics
+under Sync's own switch. Remote Config and the Delete Firebase installation ID
+action remain available. Firebase can still make network requests. This patch
+does not erase prior events or change the manifest or resources.
+
+The flags survive an app update, even one that omits the patch. To restore the
+SDK defaults, install a build without this patch and clear Sync's app storage.
+That also signs you out and removes local settings. Back up what you need first.
+No separate measurement-host capture was reported for this release.
+
+### Manual-only Arctic Shift profile history (#136)
+
+Versions through v0.7.10
 enable automatic fallback whenever on-demand history is selected.
-With this change, choose the two profile patches independently when patching stock Sync.
+Starting with v0.7.11, choose the two patches independently when patching stock Sync.
 On-demand history is enabled by default. Automatic profile lookups are opt-in.
 
 | On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
@@ -92,6 +104,33 @@ on demand** and deselect **Sync: show hidden profile history from Arctic Shift**
 Choose **Show Reddit's profile** to stop viewing the archive. Switching accounts
 or profiles also ends the selection. Each archived page identifies the source.
 Explicit **Restore comment** and **Restore post** requests remain independent.
+
+### Relative Markdown links (#137)
+
+**Sync: normalize Reddit links** resolves recognized `r/…` and `comments/…`
+destinations with or without the leading slash when Sync renders a link in a
+post or comment. The span keeps the original path, query and fragment.
+Taps use Sync's existing routing rules, including its limits on subreddit
+queries and in-page scrolling. The patch leaves link labels, literal text,
+code and external destinations alone.
+
+### Gfycat fallback (#139)
+
+**Sync: skip retired media hosts** now keeps Gfycat posts as link cards.
+Tapping a link opens its original address in the browser, which may show
+an unavailable page. Sync skips Gfycat preview and resolver lookups.
+No verified mapping to replacement media was available. RedGifs links
+keep their own viewer.
+
+### Comment media fallback (#140)
+
+If Sync cannot draw an inline preview, **Open media** marks the original
+link in the same space. Tapping it follows Sync's existing link action.
+The label adds no retries or network requests. If the original is also
+unavailable, the comment text and replies remain usable. Queued video
+posters check that the row still contains their span before resizing it.
+This applies with either inline comment media or comment video previews
+enabled. Individual layout and scrolling results were not reported.
 
 ## v0.7.10 Restore actions and stability fixes
 
@@ -125,7 +164,7 @@ reported "Looks good" and authorized stable publication. Only an overall
 result was given. See `validation-phone-tests.json`.
 
 It adds one selectable patch, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: show profile history from Arctic Shift on demand**: the
   hidden-profile patch only stepped in when a profile tab was completely
@@ -158,7 +197,7 @@ same code on a phone (see
 Only overall results were given. See `validation-phone-tests.json`.
 
 It adds two selectable patches, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: restore posts from Arctic Shift**: **Restore comment** worked on
   comments, but Sync had no restore action for posts. A deleted or removed
@@ -189,7 +228,7 @@ the same code on a phone (0.7.7-alpha.1 and alpha.2, see
 Only overall results were given. See `validation-phone-tests.json`.
 
 It adds two selectable patches, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: show hidden profile history from Arctic Shift**
   ([issue #115](https://github.com/TheLastWallaby/revanced-redditsync/issues/115)):
@@ -225,7 +264,7 @@ general regressions). The image peek fix was not in a published candidate, and
 the build used to test it was not stated. See `validation-phone-tests.json`.
 
 It adds four selectable patches, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: don't report Amazon links**
   ([issue #101](https://github.com/TheLastWallaby/revanced-redditsync/issues/101)):
@@ -262,7 +301,7 @@ promotion. Comment replies from the inbox, mark read, a new private message and
 moderator mail were not reported. See `validation-phone-tests.json`.
 
 It adds two selectable patches, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: show poll options**
   ([issue #9](https://github.com/TheLastWallaby/revanced-redditsync/issues/9)):
@@ -288,7 +327,7 @@ The owner asked for stable promotion of rc.1 without reporting results for its
 seven numbered phone checks, so none are recorded. See `validation-phone-tests.json`.
 
 It adds one selectable patch, on by default, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: open YouTube in the YouTube app**
   ([issue #60](https://github.com/TheLastWallaby/revanced-redditsync/issues/60)):
@@ -319,7 +358,7 @@ is sent with an empty `text` next to `richtext_json`, as Infinity for Reddit doe
 (rc.1 left `text` out).
 
 It adds one selectable patch, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: upload images to Reddit**
   ([issue #53](https://github.com/TheLastWallaby/revanced-redditsync/issues/53)):
@@ -347,7 +386,7 @@ no install can turn it on any more. Since rc.2 the entry is shown for every
 `[deleted]` or `[removed]` comment.
 
 It adds two selectable patches, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: restore comments from Arctic Shift**
   ([issue #52](https://github.com/TheLastWallaby/revanced-redditsync/issues/52)):
@@ -359,14 +398,6 @@ It adds two selectable patches, described under
   downloading a Reddit video picks the right video and audio files from more
   manifest forms, saves silent videos as video only, and says "No valid video
   files found" instead of saving a broken file. Playback is not changed.
-
-## Unreleased Gfycat fallback (#139)
-
-**Sync: skip retired media hosts** now keeps Gfycat posts as link cards.
-Tapping a link opens its original address in the browser, which may show
-an unavailable page. Sync skips Gfycat preview and resolver lookups.
-No verified mapping to replacement media was available. RedGifs links
-keep their own viewer.
 
 ## v0.7.1 retired media hosts, random subreddit and media link IDs
 
@@ -381,7 +412,7 @@ publication; only an overall result was given for the five numbered checks
 regressions). See `validation-phone-tests.json`.
 
 It adds three selectable patches, described under
-[Included patches](#included-patches--cumulative-v079):
+[Included patches](#included-patches--cumulative-v0711):
 
 - **Sync: skip retired media hosts**
   ([issue #57](https://github.com/TheLastWallaby/revanced-redditsync/issues/57)):
@@ -427,7 +458,7 @@ code 23033) is patched in one pass:
 | Use /user/ endpoint | off | Uses /user/ for profiles and separates Volley cache keys for user info, subreddit info and Gold checks so concurrent requests cannot receive another parser's result. |
 
 The eighth, an on-by-default API fix for a third-party video host, is listed
-under [Included patches](#included-patches--cumulative-v079).
+under [Included patches](#included-patches--cumulative-v0711).
 
 **Spoof client options.** `OAuth client ID` (required), `Redirect URI` (default
 Sync's `http://redditsync/auth`; must match your Reddit app) and `User-Agent`
@@ -522,7 +553,7 @@ does not change; v0.6.14 above addresses it. See
 `validation-phone-tests.json`.
 
 It adds a selectable token-refresh patch, listed under
-[Included patches](#included-patches--cumulative-v079), for
+[Included patches](#included-patches--cumulative-v0711), for
 [issue #49](https://github.com/TheLastWallaby/revanced-redditsync/issues/49):
 a third-party video played in the feed preview, but full screen showed a
 connection error.
@@ -869,15 +900,6 @@ rebuilds the runtime code from the tested
 [v0.6.8-rc.1 candidate](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.6.8-rc.1).
 Rebuild from the prepared base and check all eight named patch results.
 
-## Unreleased relative Markdown links (#137)
-
-**Sync: normalize Reddit links** resolves recognized `r/…` and `comments/…`
-destinations with or without the leading slash when Sync renders a link in a
-post or comment. The span keeps the original path, query and fragment.
-Taps use Sync's existing routing rules, including its limits on subreddit
-queries and in-page scrolling. The patch leaves link labels, literal text,
-code and external destinations alone.
-
 ## v0.6.7 literal Markdown replacements (issue #2)
 
 Adds the selectable **Sync: preserve literal Markdown replacements** patch for
@@ -1103,16 +1125,6 @@ Sync. Reddit appears not to report its current awards in the fields Sync reads,
 so the awards sheets and the Open on Reddit row were not exercised on a device.
 Reddit's live award fields were not checked directly.
 
-## Unreleased comment media fallback (#140)
-
-If Sync cannot draw an inline preview, **Open media** marks the original
-link in the same space. Tapping it follows Sync's existing link action.
-The label adds no retries or network requests. If the original is also
-unavailable, the comment text and replies remain usable. Queued video
-posters check that the row still contains their span before resizing it.
-This applies with either inline comment media or comment video previews
-enabled. Android layout and scrolling still need phone verification.
-
 ## v0.6.2 inline comment media fix
 
 Adds **Sync: improve inline comment media** for [issue #8](https://github.com/TheLastWallaby/revanced-redditsync/issues/8).
@@ -1209,11 +1221,11 @@ must also show success for every selected patch.
 
 ## Downloads
 
-- [Stable v0.7.10 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.10)
-- [Download patches.rvp](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/patches.rvp)
-- [Source ZIP](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/sync-gallery-comments-compat-v0.7.10-source.zip)
-- [SHA256SUMS](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/SHA256SUMS)
-- [build-info.json](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.10/build-info.json)
+- [Stable v0.7.11 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.11)
+- [Download patches.rvp](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.11/patches.rvp)
+- [Source ZIP](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.11/sync-gallery-comments-compat-v0.7.11-source.zip)
+- [SHA256SUMS](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.11/SHA256SUMS)
+- [build-info.json](https://github.com/TheLastWallaby/revanced-redditsync/releases/download/v0.7.11/build-info.json)
 - [Previous stable v0.7.8](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.8)
 - [Previous stable v0.7.7](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.7)
 - [Archived v0.7.7-rc.1 candidate](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.7-rc.1)
@@ -1273,7 +1285,7 @@ Releases up to v0.6.14 instead needed two passes: the official ReVanced Sync
 patches first, then this bundle on that output
 ([issue #70](https://github.com/TheLastWallaby/revanced-redditsync/issues/70)).
 
-## Included patches — cumulative v0.7.10
+## Included patches — cumulative v0.7.11
 
 Official ReVanced Sync patches, ported for build 23033 (see
 [v0.7.0](#v070-one-pass-patching-from-stock-sync-issue-70)): **Spoof client**,
@@ -1281,7 +1293,11 @@ Official ReVanced Sync patches, ported for build 23033 (see
 **Fix Redgifs API**, **Fix post thumbnails**, **Fix video downloads** and
 **Use /user/ endpoint** (off by default).
 
-This bundle's own patches:
+This bundle's own patches include 30 enabled by default and one opt-in
+automatic profile lookup.
+
+- **Sync: turn off Google Analytics** disables usage measurement before
+  Firebase initializes and leaves crash reporting under the user's control.
 
 - **Sync: secure Reddit share links** validates share URLs and redirects before
   sending credentials, as described above.
@@ -2039,7 +2055,7 @@ New in [v0.7.7](#v077-hidden-profile-history-suggested-comment-sort-and-faster-l
   as removed was confirmed restorable end to end: the probe could not read
   Reddit's own view anonymously.
 
-- **Sync: show hidden profile history from Arctic Shift** (new,
+- **Sync: show hidden profile history from Arctic Shift** (off by default since v0.7.11,
   [issue #115](https://github.com/TheLastWallaby/revanced-redditsync/issues/115)).
   Since June 2025 Reddit lets users hide their posts and comments from their
   profile. Their **Overview**, **Comments** and **Submitted** tabs in Sync then
@@ -2378,7 +2394,7 @@ tokens, headers, usernames, comment bodies, URLs and actual post/comment IDs.
    with the official ReVanced Sync patches.)
 2. Load the released `patches.rvp` (or `output/patches.rvp` after a local build)
    and apply the default patches: the eight ported official patches except Use
-   /user/ endpoint, plus this bundle's thirty. Set Spoof client's
+   /user/ endpoint, plus this bundle's 30 default patches. Set Spoof client's
    `OAuth client ID` (and `Redirect URI`/`User-Agent` if needed). Check that
    each patch reports success.
 3. Sign the result with your own keystore. Matching the key used by your current
@@ -2400,7 +2416,7 @@ java -jar revanced-cli-6.0.0-all.jar patch \
   -p output/patches.rvp -b \
   -O "OAuth client ID=your-reddit-client-id" -e "Spoof client" \
   --keystore your-signing-key.keystore \
-  -o Sync-v23.06.30-compat-v0.7.10.apk \
+  -o Sync-v23.06.30-compat-v0.7.11.apk \
   Sync-v23.06.30-stock.apk
 ```
 
@@ -2573,6 +2589,11 @@ publication; it had no published candidate, and only an overall result was given
 Stable v0.7.10 uses the same runtime source as local 0.7.10-alpha.2.
 The owner reported "Everything passes" for the combined phone checklist.
 No separate results were supplied for the five checks.
+
+For v0.7.11 the owner approved the combined local RC after an overall phone
+pass. The six checks were not reported individually. See the
+[remaining validation notes](docs/roadmap-validation.md) for outstanding
+work on Popular, Other discussions, gallery links, sign-in and swipe back.
 
 These are checks of the supplied cases, not exhaustive Android/live Reddit tests.
 This standalone bundle does not represent a full upstream Gradle build.

@@ -2,6 +2,18 @@
   "evidence_type": "tester-reported phone checks in the release handoff; not automated Android testing",
   "releases": [
     {
+      "stable": "v0.7.11",
+      "tested_release": "v0.7.11-rc.1 (local build, not published)",
+      "build": "Local commit 9ba2743 combined PRs #145 through #152 on stock Sync 23033 with manual-only profile history. All 38 selected patches succeeded. APK signature, original update identity, existing classes and non-code entries were verified.",
+      "overall": "Passed. The owner reported \"Rc looks good\" and authorized stable publication. The checklist covered login and browsing, manual archive and account switching, relative links, Gfycat and RedGifs, inline media and replies, and Analytics and Crashlytics. No individual results were supplied.",
+      "promotion": "The runtime source, test suites and default selections match the local candidate. No public candidate was issued.",
+      "unverified": [
+        "individual outcomes for the six checks",
+        "measurement-host traffic on fresh install and upgrade",
+        "separate phone installation of the stable rebuild"
+      ]
+    },
+    {
       "stable": "v0.7.10",
       "tested_release": "0.7.10-alpha.2 (local build, not published)",
       "build": "Local commit 70ff3dd combined Restore (#127) with profile cache isolation (#128), toolbar menu handling (#129) and suggested sort improvements (#130). All 38 selected patches succeeded on stock Sync 23033. The signed APK passed verification.",
