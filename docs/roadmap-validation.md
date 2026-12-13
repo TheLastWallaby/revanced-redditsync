@@ -70,9 +70,9 @@ available. A direct image URL alone cannot identify a unique parent gallery.
 
 [The earlier phone report](https://github.com/TheLastWallaby/revanced-redditsync/issues/50)
 described successful sign-in on v0.6.10. The current bundled OAuth port
-changes login hosts and redirect configuration. The fixture suite can check
-those edits but cannot display a region-specific consent prompt. No remaining
-failure was reproduced locally. Keep redirect validation and sessions intact.
+rewrites login hosts and supports an optional redirect URI override. Fixtures check
+those edits but cannot display a region-specific consent prompt. Sign-in
+was not exercised locally. Keep redirect validation and sessions intact.
 
 1. With an existing session, start adding an account on the cumulative build.
    Check keyboard input, cookies and consent. Cancel, deny, retry and approve.
