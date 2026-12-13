@@ -5,7 +5,7 @@ This repository distributes a cumulative ReVanced patch bundle for the free Sync
 (src/patches/OfficialSyncPatches.kt) and is applied to stock Sync in one pass.
 A source edit alone is not a completed fix.
 
-- Read the issue, README, docs/AUTOMATION.md and relevant helpers before editing.
+- Read the issue and relevant sections of README, docs/AUTOMATION.md and helpers before editing.
   Start from current main. Update an existing issue PR instead of opening a
   duplicate, and preserve the build/release infrastructure when resolving conflicts.
   Preserve gallery/comment behavior, continuation parents, retries and diagnostic privacy.
@@ -56,6 +56,36 @@ A source edit alone is not a completed fix.
   Check the patch-step logs as well as the signing/base verification report.
 - Keep independently developed fixes in separate PRs. Do not merge another fix as
   part of infrastructure work.
+
+## Keeping usage low
+
+- Fetch the ticket and spec once per revision. Search for relevant headings,
+  symbols and tests first. Read narrow ranges and expand only when context is
+  missing. Reuse unchanged evidence across worktrees. Recheck mutable facts
+  such as PR heads, CI status and available release versions before acting.
+- For a roadmap, map dependencies and evidence blockers first. Work one
+  independent ticket per focused session when possible. Carry forward only
+  the ticket, worktree, commit, checks, blockers and next step. Continue the
+  requested scope without making the user restart work or repeat approvals.
+- Keep a private index of verified stock findings in the primary checkout's
+  ignored `local-inspect/stock-reference.md`. Key it by the verified APK SHA-256.
+  Use it to locate the actual methods and callers for the change. Reuse the
+  verified local base and matching disassembly. Refresh missing or stale inputs
+  with `scripts/inspect_base.py`. Never publish the index or include secrets.
+- During development, typecheck and run affected suites. Use one reviewer for
+  both standards and spec by default. Reserve parallel review for complex,
+  high-risk interactions or an explicit request. Review and fix before the
+  full pre-push checks above. Run them once per final revision, including a
+  combined phone build. Repeat if the revision or build inputs change, or a
+  check fails or is incomplete. Keep all stock, signing and CI checks.
+- Capture verbose logs outside the worktree or in an ignored location the
+  build will preserve. Check exit codes, suite names, skips and every selected
+  patch result programmatically. Show counts, failures and short excerpts.
+  Wait for CI completion instead of repeatedly fetching full logs.
+- Use lower reasoning effort for routine builds, signing and delivery when
+  configurable. Escalate for unexpected failures. Verify the Drive desktop copy
+  as specified below. Use browser checks only for missing evidence or a user
+  request. Distinguish a verified local copy from confirmed cloud availability.
 
 ## Test conventions
 
@@ -122,3 +152,20 @@ A source edit alone is not a completed fix.
 - Preserve deployed private customizations, original signing secrets and the
   build-inputs release. Do not rerun repository creation to update an existing
   builder. Report an access or sync blocker without claiming both copies updated.
+
+## Agent skills
+
+### Issue tracker
+
+Use GitHub Issues in `TheLastWallaby/revanced-redditsync`.
+See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Use the five default triage labels.
+See [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Use a single-context domain model.
+See [docs/agents/domain.md](docs/agents/domain.md).
