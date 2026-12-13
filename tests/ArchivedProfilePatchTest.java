@@ -116,6 +116,7 @@ public final class ArchivedProfilePatchTest {
             unchanged(stock, patched);
             hidden(stock, patched);
             requested(stock, patched);
+            if (args.length == 0) switches(patched);
             rejections(source, scratch);
 
             System.out.println("PASS: " + checks + " archived profile patch checks (empty profile listings filled from the archive and "
@@ -163,6 +164,10 @@ public final class ArchivedProfilePatchTest {
         @SuppressWarnings("unchecked")
         private Object intercept(String ref, Object[] a) {
             switch (ref) {
+                case "Lcom/android/volley/Request;->cancel()V": events.add("cancel"); return null;
+                case "Lcom/android/volley/VolleyError;-><init>()V": return null;
+                case "Lx8/a;-><init>(Landroid/content/Context;ILjava/lang/String;Lcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;)V":
+                    return null;
                 case "Lcom/android/volley/Request;->getUrl()Ljava/lang/String;": return ((DexRunner.SyncObject) a[0]).fields.get("test.url");
                 case "Lcom/android/volley/Request;->isCanceled()Z": return 0;
                 case "Lcom/laurencedawson/reddit_sync/singleton/SettingsSingleton;->g(Landroid/content/Context;)Ljava/lang/String;":
@@ -233,11 +238,16 @@ public final class ArchivedProfilePatchTest {
 
         /** Runs parseNetworkResponse for this URL and Reddit answer; the paging state it left. */
         DexRunner.SyncObject parse(String url, int status, String body) {
+            return parse(new DexRunner.SyncObject(REQUEST), url, status, body);
+        }
+
+        DexRunner.SyncObject parse(DexRunner.SyncObject request, String url, int status, String body) {
             parsed.clear();
             events.clear();
             cached = null;
-            DexRunner.SyncObject request = new DexRunner.SyncObject(REQUEST);
+
             DexRunner.SyncObject paging = new DexRunner.SyncObject("Lo8/g;");
+            if (request.fields.containsKey("cursor")) paging.fields.put("a", request.fields.get("cursor"));
             request.fields.put("test.url", url);
             request.fields.put("u", paging);
             request.fields.put("t", "list");
@@ -348,7 +358,7 @@ public final class ArchivedProfilePatchTest {
         equal(2, ARCHIVE.size(), "both sources asked once: " + ARCHIVE);
         for (String request : ARCHIVE)
             check(request.contains("&before=" + (POST_TIME - 2300 + 1) + " "), "before from the last item: " + request);
-        check(patched.toasts.isEmpty(), "message only on the first page: " + patched.toasts);
+        equal(List.of("Showing archived history from Arctic Shift."), patched.toasts, "later page attributed");
         // The archive's last page ends with "after": null like Reddit's own last page, so Sync ends the list
         // the same way. (This JVM's org.json rejects getString on null where Android's returns "null";
         // both answers meet that same difference.)
@@ -445,16 +455,42 @@ public final class ArchivedProfilePatchTest {
         return result;
     }
 
+    private static void switches(Sync patched) throws Exception {
+        String account = "Lcom/laurencedawson/reddit_sync/singleton/a;";
+        var change = method(patched.context, account, "l", List.of("Ljava/lang/String;", "Ljava/lang/String;", "Z"));
+        var singleton = new DexRunner.SyncObject(account);
+        patched.run.run(change, new Object[]{singleton, "accountA", null, 1});
+        var helper = app.revanced.extension.synccompat.ArchivedProfile.class;
+        helper.getMethod("section", String.class, String.class).invoke(null, USER, "Show Arctic Shift archive");
+        var pending = new DexRunner.SyncObject(REQUEST);
+        var constructor = method(patched.context, REQUEST, "<init>", List.of("Landroid/content/Context;",
+                "Ljava/lang/Object;", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;",
+                "Lo8/g;", "Z", "Z", "Lcom/android/volley/Response$Listener;", "Lcom/android/volley/Response$ErrorListener;"));
+        patched.run.run(constructor, new Object[]{pending, null, null, PROFILE, null, null, null, 0, 0, null, null});
+        patched.run.run(change, new Object[]{singleton, "accountB", null, 1});
+        ARCHIVE.clear();
+        pending.fields.put("cursor", "t3_current");
+        var paging = patched.parse(pending, PROFILE, 200, HIDDEN);
+        equal("t3_current", paging.fields.get("a"), "old response cannot clear the current cursor");
+        equal(List.of("cancel", "success 0"), patched.events, "cancel stale delivery before parsing");
+        check(ARCHIVE.isEmpty() && patched.parsed.isEmpty(), "ignore old account request before any lookup");
+        patched.parse(PROFILE, 200, VISIBLE);
+        check(ARCHIVE.isEmpty() && patched.parsed.size() == 2, "new account does not inherit archive selection");
+    }
+
     private static void hooks(BytecodePatchContext context, Map<String, List<String>> before) {
         Map<String, List<String>> after = snapshot(context);
         String parse = REQUEST + "->parseNetworkResponse(" + NETWORK + ")Lcom/android/volley/Response;";
         equal(before.keySet(), after.keySet(), "no method added or removed");
         for (String method : before.keySet())
-            if (!method.equals(parse)) equal(before.get(method), after.get(method), "unchanged: " + method);
+            if (!method.equals(parse) && !method.contains("-><init>")) equal(before.get(method), after.get(method), "unchanged: " + method);
         List<String> expected = new ArrayList<>(before.get(parse));
         expected.addAll(1, List.of("INVOKE_VIRTUAL_RANGE:Lcom/android/volley/Request;->getUrl()Ljava/lang/String;", "MOVE_RESULT_OBJECT:",
-                "MOVE_OBJECT_FROM16:", "INVOKE_STATIC:" + HELPER + "->response(Ljava/lang/String;" + NETWORK + ")" + NETWORK,
-                "MOVE_RESULT_OBJECT:", "MOVE_OBJECT_FROM16:"));
+                "MOVE_OBJECT_FROM16:", "MOVE_OBJECT_FROM16:", "INVOKE_STATIC:" + HELPER + "->response(Ljava/lang/Object;Ljava/lang/String;" + NETWORK + ")" + NETWORK,
+                "MOVE_RESULT_OBJECT:", "IF_NEZ:", "INVOKE_VIRTUAL:Lcom/android/volley/Request;->cancel()V",
+                "NEW_INSTANCE:Lcom/android/volley/VolleyError;", "INVOKE_DIRECT:Lcom/android/volley/VolleyError;-><init>()V",
+                "INVOKE_STATIC:Lcom/android/volley/Response;->error(Lcom/android/volley/VolleyError;)Lcom/android/volley/Response;",
+                "MOVE_RESULT_OBJECT:", "RETURN_OBJECT:", "MOVE_OBJECT_FROM16:"));
         equal(expected, after.get(parse), "parser: Reddit's answer passes through the helper first, the rest unchanged");
     }
 

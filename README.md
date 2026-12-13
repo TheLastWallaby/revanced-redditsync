@@ -12,15 +12,19 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
-## Unreleased comment media fallback (#140)
+## Google Analytics opt-out (#104)
 
-If Sync cannot draw an inline preview, **Open media** marks the original
-link in the same space. Tapping it follows Sync's existing link action.
-The label adds no retries or network requests. If the original is also
-unavailable, the comment text and replies remain usable. Queued video
-posters check that the row still contains their span before resizing it.
-This applies with either inline comment media or comment video previews
-enabled. Android layout and scrolling still need phone verification.
+**Sync: turn off Google Analytics** is selectable and enabled by default.
+Before Firebase initializes, it sets the measurement SDK's `measurement_enabled`
+and `measurement_enabled_from_api` preferences to false. It leaves Crashlytics
+under Sync's own switch. Remote Config and the Delete Firebase installation ID
+action remain available. Firebase can still make network requests. This patch
+does not erase prior events or change the manifest or resources.
+
+The flags survive an app update, even one that omits the patch. To restore the
+SDK defaults, install a build without this patch and clear Sync's app storage.
+That also signs you out and removes local settings. Back up what you need first.
+Fresh-install and upgrade traffic have yet to be checked on a phone.
 
 ## Quick start (ReVanced Manager)
 
@@ -1062,6 +1066,16 @@ Sync. Reddit appears not to report its current awards in the fields Sync reads,
 so the awards sheets and the Open on Reddit row were not exercised on a device.
 Reddit's live award fields were not checked directly.
 
+## Unreleased comment media fallback (#140)
+
+If Sync cannot draw an inline preview, **Open media** marks the original
+link in the same space. Tapping it follows Sync's existing link action.
+The label adds no retries or network requests. If the original is also
+unavailable, the comment text and replies remain usable. Queued video
+posters check that the row still contains their span before resizing it.
+This applies with either inline comment media or comment video previews
+enabled. Android layout and scrolling still need phone verification.
+
 ## v0.6.2 inline comment media fix
 
 Adds **Sync: improve inline comment media** for [issue #8](https://github.com/TheLastWallaby/revanced-redditsync/issues/8).
@@ -2002,8 +2016,8 @@ New in [v0.7.7](#v077-hidden-profile-history-suggested-comment-sort-and-faster-l
   [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive for
   that user's posts and comments and gives Sync's own parser an ordinary
   listing of them instead: Submitted shows posts, Comments shows comments,
-  Overview both, newest first, 25 per page. The first page shows "Showing
-  archived history from Arctic Shift." once per profile. (Android 12 and later
+  Overview both, newest first, 25 per page. Each archived page shows "Showing
+  archived history from Arctic Shift." (Android 12 and later
   cut a text toast after two lines, so the messages are short and name no
   user; an earlier build's longer message was cut off on a phone.) Scrolling pages on as usual: each page's `after` is its
   last item, whose time becomes the archive's `before` (remembered, or looked
@@ -2233,11 +2247,11 @@ New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
   that user's Overview, Comments and Submitted come from the
   [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) archive even
   when Reddit lists items, so the hidden ones appear among them, newest first,
-  25 per page, exactly as for an empty profile; the first page shows "Showing
+  25 per page, exactly as for an empty profile. Each page shows "Showing
   archived history from Arctic Shift." The row then reads **Show Reddit's
   profile**, highlighted like a chosen section; choosing it reloads the section
-  from Reddit and shows "Showing this profile from Reddit." The choice is per
-  user and lasts until it is turned off or Sync is closed.
+  from Reddit and shows "Showing this profile from Reddit." Switching accounts or viewing another
+  profile clears the selection and paging state. Late archive replies are discarded.
 
   **The items come from Arctic Shift, a third-party archive, not from Reddit.**
   Scores, text and awards are as archived, not live; items newer than the

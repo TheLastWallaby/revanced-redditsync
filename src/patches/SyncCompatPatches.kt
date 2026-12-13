@@ -2455,7 +2455,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
         val registers = parse.implementation!!.registerCount
         val self = registers - 2
         val response = registers - 1
-        layout(request.superclass == "Lx8/a;" && !AccessFlags.STATIC.isSet(parse.accessFlags) && registers >= 4 && code.isNotEmpty() &&
+        layout(request.superclass == "Lx8/a;" && !AccessFlags.STATIC.isSet(parse.accessFlags) && registers >= 5 && code.isNotEmpty() &&
             code.none { it is BuilderOffsetInstruction && it.target.location.index == 0 } &&
             parse.implementation!!.tryBlocks.none { it.startCodeAddress == 0 } &&
             parse.hasStrings("data", "children", "kind", "after") &&
@@ -2470,7 +2470,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
             throw PatchException("Sync lacks $NETWORK->$field. This patch targets Sync build 23033 only.")
         val members = ARCHIVE_MEMBERS.filterKeys { it != NETWORK && it != "Lcom/android/volley/Response;" } +
             (NETWORK to listOf("<init>(I[BZJLjava/util/List;)V")) +
-            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;"))
+            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;", "cancel()V"))
         for ((type, wanted) in members) {
             val clazz = classes.singleOrNull { it.type == type }
                 ?: throw PatchException("Sync lacks $type. This patch targets Sync build 23033 only.")
@@ -2479,13 +2479,48 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
                 throw PatchException("Sync lacks $type->$member. This patch targets Sync build 23033 only.")
         }
 
-        // All layouts verified; edit. v0 and v1 hold nothing yet at the method's start.
+        val account = classes.singleOrNull { it.type == ACCOUNT_SINGLETON && it.sourceFile == "AccountSingleton.java" }
+            ?: throw PatchException("Missing Sync account singleton")
+        val change = proxy(account).mutableClass.methods.singleOrNull {
+            it.name == "l" && it.parameterTypes == listOf("Ljava/lang/String;", "Ljava/lang/String;", "Z") &&
+                it.returnType == "V" && !AccessFlags.STATIC.isSet(it.accessFlags)
+        } ?: throw PatchException("Unsupported Sync account switch")
+        val username = change.implementation!!.registerCount - 3
+        val assigned = change.code().indices.singleOrNull { i ->
+            val insn = change.code()[i]
+            insn.opcode == Opcode.IPUT_OBJECT && (insn as ReferenceInstruction).reference.toString() ==
+                "$ACCOUNT_SINGLETON->a:Ljava/lang/String;" && (insn as TwoRegisterInstruction).registerA == username
+        } ?: throw PatchException("Unsupported Sync username assignment")
+        layout(change.hasStrings("username"), "Sync account username")
+        val constructor = request.methods.singleOrNull { it.name == "<init>" }
+            ?: throw PatchException("Unsupported Sync listing constructor")
+        val init = constructor.code().indices.singleOrNull { i ->
+            val insn = constructor.code()[i]
+            insn.opcode == Opcode.INVOKE_DIRECT_RANGE &&
+                (insn as com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction).startRegister == 0 &&
+                insn.methodRef()?.toString() == "Lx8/a;-><init>(Landroid/content/Context;ILjava/lang/String;Lcom/android/volley/Response\$Listener;Lcom/android/volley/Response\$ErrorListener;)V"
+        } ?: throw PatchException("Unsupported Sync listing request initialization")
+        change.addInstructions(assigned + 1,
+            "invoke-static {v$username}, $ARCHIVED_PROFILE->accountChanged(Ljava/lang/String;)V")
+        // After super(), v0 is the initialized request and v3 is its URL.
+        constructor.addInstructions(init + 1,
+            "invoke-static {v0, v3}, $ARCHIVED_PROFILE->begin(Ljava/lang/Object;Ljava/lang/String;)V")
+        // v0 through v2 are free at parser entry.
         parse.addInstructions(0, """
             invoke-virtual/range {v$self .. v$self}, Lcom/android/volley/Request;->getUrl()Ljava/lang/String;
             move-result-object v0
             move-object/from16 v1, v$response
-            invoke-static {v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/String;$NETWORK)$NETWORK
+            move-object/from16 v2, v$self
+            invoke-static {v2, v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK
             move-result-object v1
+            if-nez v1, :current
+            invoke-virtual {v2}, Lcom/android/volley/Request;->cancel()V
+            new-instance v0, Lcom/android/volley/VolleyError;
+            invoke-direct {v0}, Lcom/android/volley/VolleyError;-><init>()V
+            invoke-static {v0}, Lcom/android/volley/Response;->error(Lcom/android/volley/VolleyError;)Lcom/android/volley/Response;
+            move-result-object v0
+            return-object v0
+            :current
             move-object/from16 v$response, v1
         """.trimIndent())
     }
@@ -3861,5 +3896,56 @@ val guardSyncToolbarMenus = bytecodePatch(
             instance-of p2, p2, $behavior
             if-eqz p2, :tint
         """.trimIndent(), ExternalLabel("tint", code[tint]))
+    }
+}
+
+val disableSyncAnalytics = bytecodePatch(
+    name = "Sync: turn off Google Analytics",
+    description = "Disable Firebase Analytics before Firebase starts. Keep Sync's Crashlytics choice.",
+) {
+    compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
+    dependsOn(extensionPatch)
+    apply {
+        val sdk = "Lcom/google/android/gms/measurement/internal/"
+        fun unsupported(member: String): Nothing =
+            throw PatchException("Unsupported Firebase Analytics layout: $member")
+        fun method(owner: String, signature: String): MutableMethod {
+            val clazz = classes.singleOrNull { it.type == owner } ?: unsupported(owner)
+            return proxy(clazz).mutableClass.methods.singleOrNull {
+                it.toString() == "$owner->$signature" && it.implementation != null &&
+                    !AccessFlags.STATIC.isSet(it.accessFlags)
+            } ?: unsupported(signature)
+        }
+        fun MutableMethod.requireReferences(vararg expected: String) {
+            for (value in expected) {
+                if (implementation!!.instructions.none { it.stringValue() == value || it.methodRef()?.toString() == value })
+                    unsupported(name)
+            }
+        }
+        val prefs = sdk + "zzew;"
+        val put = "Landroid/content/SharedPreferences\$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences\$Editor;"
+        method(prefs, "h()V").requireReferences("com.google.android.gms.measurement.prefs",
+            "Landroid/content/Context;->getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;")
+        method(prefs, "r()Ljava/lang/Boolean;").requireReferences("measurement_enabled",
+            "Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z")
+        method(sdk + "zzfr;", "x()I").requireReferences("$prefs->r()Ljava/lang/Boolean;")
+        method(prefs, "s(Ljava/lang/Boolean;)V").requireReferences("measurement_enabled", put)
+        method(sdk + "zzhx;", "O(Ljava/lang/Boolean;Z)V").requireReferences(
+            "$prefs->s(Ljava/lang/Boolean;)V", "measurement_enabled_from_api", put)
+
+        // FirebaseInitProvider runs before RedditApplication.onCreate. Reuse the provider's Context.
+        val create = method("Lcom/google/firebase/provider/FirebaseInitProvider;", "onCreate()Z")
+        val code = create.implementation!!.instructions
+        val init = "Lcom/google/firebase/FirebaseApp;->p(Landroid/content/Context;)Lcom/google/firebase/FirebaseApp;"
+        val index = code.indices.singleOrNull { code[it].methodRef()?.toString() == init }
+            ?: unsupported("FirebaseApp initialization")
+        if (index < 2 || code[index].opcode != Opcode.INVOKE_STATIC ||
+            code[index - 2].opcode != Opcode.INVOKE_VIRTUAL ||
+            code[index - 2].methodRef()?.toString() != "Landroid/content/ContentProvider;->getContext()Landroid/content/Context;" ||
+            code[index - 1].opcode != Opcode.MOVE_RESULT_OBJECT) unsupported("provider startup")
+        val register = (code[index - 1] as OneRegisterInstruction).registerA
+        if ((code[index] as FiveRegisterInstruction).registerC != register) unsupported("provider context")
+        create.addInstructions(index,
+            "invoke-static {v$register}, Lapp/revanced/extension/synccompat/AnalyticsCompat;->disable(Landroid/content/Context;)V")
     }
 }
