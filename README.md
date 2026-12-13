@@ -73,6 +73,26 @@ maintainers yet; the tested route is ReVanced CLI (see
 
 The rest of this page is version history and technical detail.
 
+## Unreleased manual-only Arctic Shift profile history (#136)
+
+This option requires the PR bundle. Released versions through v0.7.10
+enable automatic fallback whenever on-demand history is selected.
+With this change, choose the two profile patches independently when patching stock Sync.
+On-demand history is enabled by default. Automatic profile lookups are opt-in.
+
+| On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
+| --- | --- | --- |
+| On | Off | Only after you choose **Show Arctic Shift archive** in a profile's section menu |
+| On | On | On request and automatically for empty Reddit listings |
+| Off | On | Automatically for empty Reddit listings |
+| Off | Off | Never |
+
+For manual-only browsing, keep **Sync: show profile history from Arctic Shift
+on demand** and deselect **Sync: show hidden profile history from Arctic Shift**.
+Choose **Show Reddit's profile** to stop viewing the archive. Switching accounts
+or profiles also ends the selection. Each archived page identifies the source.
+Explicit **Restore comment** and **Restore post** requests remain independent.
+
 ## v0.7.10 Restore actions and stability fixes
 
 The [v0.7.10 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.10)
@@ -2223,8 +2243,8 @@ New in [v0.7.8](#v078-chats-without-a-subject-and-restoring-deleted-posts):
 New in [v0.7.9](#v079-profile-history-from-arctic-shift-on-demand):
 
 - **Sync: show profile history from Arctic Shift on demand**, on by default;
-  needs **Sync: show hidden profile history from
-  Arctic Shift**. That patch only steps in when Reddit shows a profile tab with
+  in v0.7.9 and v0.7.10 it requires **Sync: show hidden profile history from
+  Arctic Shift**. That automatic patch only steps in when Reddit shows a profile tab with
   nothing at all. Reddit also lets users hide only some of their posts and
   comments (for example everything in chosen communities), and then the tabs
   show the rest and nothing says items are missing.
