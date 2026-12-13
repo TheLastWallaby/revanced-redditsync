@@ -121,3 +121,11 @@
     move-result-object v0
     return-object v0
 .end method
+
+.method public constructor <init>(Landroid/content/Context;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lo8/g;ZZLcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;)V
+    .registers 20
+    move-object v0, p0
+    move-object v3, p3
+    invoke-direct/range {v0 .. v5}, Lx8/a;-><init>(Landroid/content/Context;ILjava/lang/String;Lcom/android/volley/Response$Listener;Lcom/android/volley/Response$ErrorListener;)V
+    return-void
+.end method
