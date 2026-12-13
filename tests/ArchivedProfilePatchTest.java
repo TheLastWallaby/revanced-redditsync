@@ -463,6 +463,7 @@ public final class ArchivedProfilePatchTest {
                 manual.context.getPatchedFilesPath$patcher(), manual.context.getPatchedFilesPath$patcher(), null, null);
         var menu = SyncCompatPatchesKt.getShowSyncProfilesFromArcticShiftOnDemand();
         var automatic = SyncCompatPatchesKt.getShowHiddenSyncProfilesFromArcticShift();
+        check(automatic.getUse(), "empty profile fallback enabled by default");
         equal(1, menu.getDependencies().size(), "only the shared hooks");
         equal(automatic.getDependencies(), menu.getDependencies(), "independent choices share the parser");
         var dependency = menu.getDependencies().iterator().next();
@@ -494,7 +495,7 @@ public final class ArchivedProfilePatchTest {
         archiveDown = true;
         try {
             manual.parse(PROFILE, 200, HIDDEN);
-            equal(1, ARCHIVE.size(), "one explicit attempt on outage");
+            equal(4, ARCHIVE.size(), "explicit request stops after three retries");
         } finally { archiveDown = false; }
         helper.getMethod("accountChanged", String.class).invoke(null, "other-account");
         ARCHIVE.clear();
