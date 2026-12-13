@@ -533,7 +533,7 @@ public final class CommentVideo {
             // Unknown spans can still use their loader; the patch validates nb.c's real field.
         }
         try {
-            if (boundView != null && !platform.owns(boundView, span)) {
+            if (owner != null && (boundView == null || !platform.owns(boundView, span))) {
                 binding = null; // Skip the redraw in finally too.
                 return;
             }
@@ -542,7 +542,12 @@ public final class CommentVideo {
                         .invoke(span, width, height));
             }
             Method method = span.getClass().getMethod(SPAN_LOAD, String.class);
-            method.invoke(span, path);
+            InlineMediaFallback.replacing.set(span);
+            try {
+                method.invoke(span, path);
+            } finally {
+                InlineMediaFallback.replacing.remove();
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // The span keeps its current image.
         } finally {

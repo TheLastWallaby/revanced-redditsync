@@ -62,10 +62,10 @@ public final class VideoSpanLayoutTest {
         check(platform.relaidOut.get(1) == recycled, "recycled span relayouts its current row");
         Span detached = new Span(null);
         CommentVideo.load(detached, "detached.jpg", 400, 225);
-        check(detached.height == 225 && detached.path.equals("detached.jpg"), "detached span updates safely");
+        check(detached.loads == 0 && detached.height == 600, "detached span stops obsolete work");
         check(platform.relaidOut.size() == 2, "detached span does not retain a row");
         CommentVideo.load(detached, "invalid.jpg", 0, -1);
-        check(detached.width == 400 && detached.height == 225, "invalid dimensions leave metrics intact");
+        check(detached.width == 600 && detached.height == 600, "invalid dimensions leave metrics intact");
         loopback(platform);
         System.out.println("VideoSpanLayoutTest passed " + checks + " checks");
     }
@@ -76,8 +76,19 @@ public final class VideoSpanLayoutTest {
         platform.posterSize = new int[] {720, 405};
         CommentVideo.clear();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var waiting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var delayedHits = new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
+            if (path.startsWith("/late12345/")) {
+                delayedHits.incrementAndGet();
+                if (path.endsWith(".mp4")) {
+                    waiting.countDown();
+                    try { release.await(3, TimeUnit.SECONDS); }
+                    catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                }
+            }
             boolean missing = path.startsWith("/missing123");
             byte[] body = path.endsWith(".mpd") ? CommentVideoTest.REDDIT_MPD.getBytes(StandardCharsets.UTF_8)
                     : new byte[] {1, 2, 3};
@@ -114,6 +125,25 @@ public final class VideoSpanLayoutTest {
             for (Runnable callback : platform.queued) callback.run();
             check(stale.loads == 0 && stale.width == 600 && stale.height == 600,
                     "queued poster cannot resize or load into a recycled row");
+            platform.recycled = null;
+            Span detached = new Span(row);
+            Span reused = new Span(row);
+            var pending = java.util.concurrent.CompletableFuture.supplyAsync(() -> CommentVideo.generate("late12345"));
+            check(waiting.await(3, TimeUnit.SECONDS), "loopback video response held");
+            platform.delay = true;
+            platform.queued.clear();
+            CommentVideo.track(detached, "https://v.redd.it/late12345", 600, 600);
+            CommentVideo.track(reused, "https://v.redd.it/late12345", 600, 600);
+            detached.c.clear();
+            platform.recycled = row;
+            int redraws = platform.invalidated.size() + platform.relaidOut.size();
+            release.countDown();
+            check(pending.get(5, TimeUnit.SECONDS), "delayed video succeeds after recycling");
+            for (Runnable callback : platform.queued) callback.run();
+            check(detached.loads == 0 && reused.loads == 0, "obsolete results start no loads");
+            check(redraws == platform.invalidated.size() + platform.relaidOut.size(), "no stale repaint");
+            check(delayedHits.get() == 2, "one manifest and one video, no retries");
+            platform.delay = false;
             platform.recycled = null;
             check(!CommentVideo.generate("missing123"), "unavailable video generation fails safely");
             Span failed = new Span(row);

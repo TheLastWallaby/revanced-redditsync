@@ -560,6 +560,18 @@ fun installInlineFailure(span: MutableClassDef) {
         listOf("o($drawable)V", "l()V", "d()V").all { signature ->
             code.any { it.methodRef()?.toString() == "Lnb/c;->$signature" }
         }, "inline image failure")
+    val ready = span.methods.singleOrNull {
+        it.name == "n" && it.parameterTypes == listOf(drawable, "Lv3/d;") && it.returnType == "V" &&
+            !AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation?.registerCount == 4 &&
+            it.implementation!!.instructions.any { i -> i.methodRef()?.toString() == "Lnb/c;->o($drawable)V" }
+    } ?: throw PatchException("Unsupported inline image success method")
+    ready.addInstructionsWithLabels(0, """
+        iget-object v0, p0, Lnb/c;->c:Ljava/lang/ref/WeakReference;
+        invoke-static {p0, v0}, Lapp/revanced/extension/synccompat/InlineMediaFallback;->current(Ljava/lang/Object;Ljava/lang/ref/WeakReference;)Z
+        move-result v0
+        if-nez v0, :current
+        return-void
+    """.trimIndent(), ExternalLabel("current", ready.implementation!!.instructions.first()))
     failure.resetBody(5, """
         iget-object v0, p0, Lnb/c;->c:Ljava/lang/ref/WeakReference;
         iget v1, p0, Lnb/c;->s:I
@@ -580,6 +592,9 @@ private val inlineMediaFailure = bytecodePatch {
     apply {
         val target = classes.singleOrNull { it.type == "Lnb/c;" }
             ?: throw PatchException("Missing Sync inline image span")
+        layout(classes.any { it.type == CUSTOM_URL_SPAN && it.sourceFile == "CustomUrlSpan.java" &&
+            it.methods.any { m -> m.name == "onClick" && m.parameterTypes == listOf("Landroid/view/View;") } },
+            "inline media tap target")
         installInlineFailure(proxy(target).mutableClass)
     }
 }

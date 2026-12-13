@@ -47,11 +47,13 @@ public final class InlineMediaFailureTest {
             var field = helper.getDeclaredField("renderer");
             field.setAccessible(true);
             var link = new mb.d();
+            var links = new Object[]{image, link};
+            int[] end = {6};
             var text = java.lang.reflect.Proxy.newProxyInstance(helper.getClassLoader(),
                     new Class<?>[]{android.text.Spanned.class}, (self, method, values) -> switch (method.getName()) {
                         case "getSpanStart" -> values[0] == image || values[0] == link ? 5 : -1;
-                        case "getSpanEnd" -> 6;
-                        case "getSpans" -> new Object[]{image, link};
+                        case "getSpanEnd" -> values[0] == link ? end[0] : 6;
+                        case "getSpans" -> links;
                         default -> throw new AssertionError(method);
                     });
             field.set(null, java.lang.reflect.Proxy.newProxyInstance(helper.getClassLoader(),
@@ -64,12 +66,34 @@ public final class InlineMediaFailureTest {
             actions.clear();
             run.run(failed, new Object[]{image, null});
             check(actions.equals(List.of("link", "repaint")), "failed preview offers the original link");
+            links[1] = image;
+            actions.clear();
+            run.run(failed, new Object[]{image, null});
+            check(actions.equals(List.of("blank", "repaint", "detach")), "no false tap hint for an unlinked image");
+            links[1] = link;
+            end[0] = 5;
+            actions.clear();
+            run.run(failed, new Object[]{image, null});
+            check(actions.equals(List.of("blank", "repaint", "detach")), "neighboring link does not count");
+            end[0] = 6;
             var stale = new DexRunner.SyncObject("Lnb/c;");
             stale.fields.putAll(image.fields);
             actions.clear();
             run.run(failed, new Object[]{stale, null});
             check(actions.equals(List.of("blank", "repaint", "detach")), "row no longer contains this span");
+            var ready = span.getMethods().stream().filter(m -> m.getName().equals("n")).findFirst().orElseThrow();
+            var result = new android.graphics.drawable.Drawable();
+            actions.clear();
+            if (args.length == 0) {
+                run.run(ready, new Object[]{image, result, null});
+                check(actions.equals(List.of("link", "repaint")), "current success still draws");
+                actions.clear();
+            }
+            run.run(ready, new Object[]{stale, result, null});
+            check(actions.isEmpty(), "late successful load cannot update a recycled row");
             ref.clear();
+            run.run(ready, new Object[]{image, result, null});
+            check(actions.isEmpty(), "detached successful load is discarded");
             actions.clear();
             run.run(failed, new Object[]{image, null});
             check(actions.equals(List.of("blank", "repaint", "detach")), "no link drawn after recycling");

@@ -19,6 +19,21 @@ public final class InlineMediaFallback {
     }
     static Renderer renderer = new AndroidRenderer();
 
+    // Glide may synchronously deliver a cached replacement while the target binding is cleared.
+    static final ThreadLocal<Object> replacing = new ThreadLocal<>();
+
+    public static boolean current(Object span, WeakReference<?> binding) {
+        if (replacing.get() == span) return true;
+        Object owner = binding == null ? null : binding.get();
+        if (owner == null) return false;
+        try {
+            CharSequence text = renderer.text(owner);
+            return text instanceof Spanned && ((Spanned) text).getSpanStart(span) >= 0;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     public static Drawable failed(Object span, WeakReference<?> binding, int width, int height) {
         Object owner = binding == null ? null : binding.get();
         if (owner == null || width <= 0 || height <= 0) return null;

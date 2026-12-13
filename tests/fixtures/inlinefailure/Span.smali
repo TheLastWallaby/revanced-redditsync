@@ -15,3 +15,10 @@
     const-string v0, "Load failed: "
     return-void
 .end method
+
+.method public n(Landroid/graphics/drawable/Drawable;Lv3/d;)V
+    .registers 4
+    invoke-virtual {p0, p1}, Lnb/c;->o(Landroid/graphics/drawable/Drawable;)V
+    invoke-direct {p0}, Lnb/c;->l()V
+    return-void
+.end method
