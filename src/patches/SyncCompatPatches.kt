@@ -2467,6 +2467,7 @@ private val syncArchiveHooks = bytecodePatch {
 }
 
 val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
+    use = false,
     name = "Sync: show hidden profile history from Arctic Shift",
     description = "When Reddit answers a profile's Overview, Comments or Submitted tab with nothing, as it does for users who " +
         "hide their posts and comments, show that user's posts and comments archived by Arctic Shift instead, newest first, " +
@@ -3863,5 +3864,56 @@ val guardSyncToolbarMenus = bytecodePatch(
             instance-of p2, p2, $behavior
             if-eqz p2, :tint
         """.trimIndent(), ExternalLabel("tint", code[tint]))
+    }
+}
+
+val disableSyncAnalytics = bytecodePatch(
+    name = "Sync: turn off Google Analytics",
+    description = "Disable Firebase Analytics before Firebase starts. Keep Sync's Crashlytics choice.",
+) {
+    compatibleWith("com.laurencedawson.reddit_sync"("v23.06.30-13:39"))
+    dependsOn(extensionPatch)
+    apply {
+        val sdk = "Lcom/google/android/gms/measurement/internal/"
+        fun unsupported(member: String): Nothing =
+            throw PatchException("Unsupported Firebase Analytics layout: $member")
+        fun method(owner: String, signature: String): MutableMethod {
+            val clazz = classes.singleOrNull { it.type == owner } ?: unsupported(owner)
+            return proxy(clazz).mutableClass.methods.singleOrNull {
+                it.toString() == "$owner->$signature" && it.implementation != null &&
+                    !AccessFlags.STATIC.isSet(it.accessFlags)
+            } ?: unsupported(signature)
+        }
+        fun MutableMethod.requireReferences(vararg expected: String) {
+            for (value in expected) {
+                if (implementation!!.instructions.none { it.stringValue() == value || it.methodRef()?.toString() == value })
+                    unsupported(name)
+            }
+        }
+        val prefs = sdk + "zzew;"
+        val put = "Landroid/content/SharedPreferences\$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences\$Editor;"
+        method(prefs, "h()V").requireReferences("com.google.android.gms.measurement.prefs",
+            "Landroid/content/Context;->getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;")
+        method(prefs, "r()Ljava/lang/Boolean;").requireReferences("measurement_enabled",
+            "Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z")
+        method(sdk + "zzfr;", "x()I").requireReferences("$prefs->r()Ljava/lang/Boolean;")
+        method(prefs, "s(Ljava/lang/Boolean;)V").requireReferences("measurement_enabled", put)
+        method(sdk + "zzhx;", "O(Ljava/lang/Boolean;Z)V").requireReferences(
+            "$prefs->s(Ljava/lang/Boolean;)V", "measurement_enabled_from_api", put)
+
+        // FirebaseInitProvider runs before RedditApplication.onCreate. Reuse the provider's Context.
+        val create = method("Lcom/google/firebase/provider/FirebaseInitProvider;", "onCreate()Z")
+        val code = create.implementation!!.instructions
+        val init = "Lcom/google/firebase/FirebaseApp;->p(Landroid/content/Context;)Lcom/google/firebase/FirebaseApp;"
+        val index = code.indices.singleOrNull { code[it].methodRef()?.toString() == init }
+            ?: unsupported("FirebaseApp initialization")
+        if (index < 2 || code[index].opcode != Opcode.INVOKE_STATIC ||
+            code[index - 2].opcode != Opcode.INVOKE_VIRTUAL ||
+            code[index - 2].methodRef()?.toString() != "Landroid/content/ContentProvider;->getContext()Landroid/content/Context;" ||
+            code[index - 1].opcode != Opcode.MOVE_RESULT_OBJECT) unsupported("provider startup")
+        val register = (code[index - 1] as OneRegisterInstruction).registerA
+        if ((code[index] as FiveRegisterInstruction).registerC != register) unsupported("provider context")
+        create.addInstructions(index,
+            "invoke-static {v$register}, Lapp/revanced/extension/synccompat/AnalyticsCompat;->disable(Landroid/content/Context;)V")
     }
 }

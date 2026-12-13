@@ -12,25 +12,19 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
-## Unreleased manual-only Arctic Shift profile history (#136)
+## Google Analytics opt-out (#104)
 
-This option requires the PR bundle. Released versions through v0.7.10
-enable automatic fallback whenever on-demand history is selected.
-With this change, choose the two profile patches independently when patching stock Sync.
-Both remain enabled by default.
+**Sync: turn off Google Analytics** is selectable and enabled by default.
+Before Firebase initializes, it sets the measurement SDK's `measurement_enabled`
+and `measurement_enabled_from_api` preferences to false. It leaves Crashlytics
+under Sync's own switch. Remote Config and the Delete Firebase installation ID
+action remain available. Firebase can still make network requests. This patch
+does not erase prior events or change the manifest or resources.
 
-| On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
-| --- | --- | --- |
-| On | Off | Only after you choose **Show Arctic Shift archive** in a profile's section menu |
-| On | On | On request and automatically for empty Reddit listings |
-| Off | On | Automatically for empty Reddit listings |
-| Off | Off | Never |
-
-For manual-only browsing, keep **Sync: show profile history from Arctic Shift
-on demand** and deselect **Sync: show hidden profile history from Arctic Shift**.
-Choose **Show Reddit's profile** to stop viewing the archive. Switching accounts
-or profiles also ends the selection. Each archived page identifies the source.
-Explicit **Restore comment** and **Restore post** requests remain independent.
+The flags survive an app update, even one that omits the patch. To restore the
+SDK defaults, install a build without this patch and clear Sync's app storage.
+That also signs you out and removes local settings. Back up what you need first.
+Fresh-install and upgrade traffic have yet to be checked on a phone.
 
 ## Quick start (ReVanced Manager)
 
@@ -78,6 +72,26 @@ maintainers yet; the tested route is ReVanced CLI (see
 [Apply the stable RVP](#apply-the-stable-rvp)).
 
 The rest of this page is version history and technical detail.
+
+## Unreleased manual-only Arctic Shift profile history (#136)
+
+This option requires the PR bundle. Released versions through v0.7.10
+enable automatic fallback whenever on-demand history is selected.
+With this change, choose the two profile patches independently when patching stock Sync.
+On-demand history is enabled by default. Automatic profile lookups are opt-in.
+
+| On demand | Show hidden profile history | When Sync contacts Arctic Shift for profiles |
+| --- | --- | --- |
+| On | Off | Only after you choose **Show Arctic Shift archive** in a profile's section menu |
+| On | On | On request and automatically for empty Reddit listings |
+| Off | On | Automatically for empty Reddit listings |
+| Off | Off | Never |
+
+For manual-only browsing, keep **Sync: show profile history from Arctic Shift
+on demand** and deselect **Sync: show hidden profile history from Arctic Shift**.
+Choose **Show Reddit's profile** to stop viewing the archive. Switching accounts
+or profiles also ends the selection. Each archived page identifies the source.
+Explicit **Restore comment** and **Restore post** requests remain independent.
 
 ## v0.7.10 Restore actions and stability fixes
 
