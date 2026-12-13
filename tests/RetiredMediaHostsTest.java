@@ -21,6 +21,7 @@ public final class RetiredMediaHostsTest {
 
     /** Links Sync 23033 sends to a retired resolver, viewer or image preview. */
     static final String[] RETIRED = {
+        "https://gfycat.com/foo", "https://thumbs.gfycat.com/Clip-poster.jpg", "https://GIANT.GFYCAT.COM/Clip.mp4",
         "https://vid.me/abc12", "http://vid.me/abc12", "https://www.vid.me/abc12", "https://m.vid.me/abc12",
         "HTTPS://VID.ME/Abc12", "https://Vid.Me/e/abc12?autoplay=1#t=3", "vid.me/abc12", "//vid.me/abc12",
         "https://vid.me", "https://vid.me/", "https://vid.me:443/abc", "https://user@vid.me/abc", "https://vid.me./abc",
@@ -40,10 +41,11 @@ public final class RetiredMediaHostsTest {
         "https://giphy.com/gifs/abc-123", "https://media.giphy.com/media/abc/giphy.gif",
         "https://i.redd.it/abc.jpg", "https://v.redd.it/abc", "https://preview.redd.it/abc.png?width=640&s=1",
         "https://www.reddit.com/gallery/abc", "https://www.reddit.com/r/pics/comments/abc/title/",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ", "https://gfycat.com/foo",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ",
         "https://streamable.com/abc", "https://example.tumblr.com/post/123/title", "https://64.media.tumblr.com/x/s640x960/a.jpg",
         "https://www.deviantart.com/artist/art/Title-123", "https://images-wixmp-abc.wixmp.com/f/a.jpg",
-        "https://covid.me/abc", "https://notvid.me/abc", "https://vid.me.example.com/abc", "https://vidme.com/abc",
+        "https://notgfycat.com/foo", "https://gfycat.com.example/foo", "https://gfycat.com@other.example/",
+        "https://gfycat.com:bad/foo", "https://covid.me/abc", "https://notvid.me/abc", "https://vid.me.example.com/abc", "https://vidme.com/abc",
         "https://slimg.com/abc", "https://sli.mg.example.org/a.gif", "https://myeroshare.com/abc",
         "https://eroshare.com.example.net/abc", "https://picsarus.co/abc", "https://notpicsarus.com/abc.jpg",
         "https://example.com/vid.me/abc", "https://example.com/?u=https://vid.me/abc", "https://example.com/#vid.me",

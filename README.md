@@ -360,6 +360,14 @@ It adds two selectable patches, described under
   manifest forms, saves silent videos as video only, and says "No valid video
   files found" instead of saving a broken file. Playback is not changed.
 
+## Unreleased Gfycat fallback (#139)
+
+**Sync: skip retired media hosts** now keeps Gfycat posts as link cards.
+Tapping a link opens its original address in the browser, which may show
+an unavailable page. Sync skips Gfycat preview and resolver lookups.
+No verified mapping to replacement media was available. RedGifs links
+keep their own viewer.
+
 ## v0.7.1 retired media hosts, random subreddit and media link IDs
 
 The [v0.7.1 release](https://github.com/TheLastWallaby/revanced-redditsync/releases/tag/v0.7.1)

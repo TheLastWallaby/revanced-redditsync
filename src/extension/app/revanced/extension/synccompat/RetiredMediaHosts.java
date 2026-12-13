@@ -9,14 +9,14 @@ import org.json.JSONObject;
  * through resolvers that no longer answer (vid.me, sli.mg, Eroshare's api.eroshare.com,
  * Tumblr's api.tumblr.com/v2/blog/, and DeviantArt's plain-HTTP oEmbed).
  *
- * <p>The patch "Sync: skip retired media hosts" turns off Sync's vid.me, sli.mg, DeviantArt and
+ * <p>The patch "Sync: skip retired media hosts" turns off Sync's Gfycat, vid.me, sli.mg, DeviantArt and
  * Tumblr-post classifiers outright and asks {@link #isRetired} before Sync's media classifier,
  * post-type helper and image-URL helper. A retired link is then an ordinary link: a link card that
  * opens the original URL in the browser, as Sync already does for links it does not recognize.
  */
 public final class RetiredMediaHosts {
     /** Hosts whose media service is gone, with all their subdomains (www., m., i., ...). */
-    private static final String[] HOSTS = {"vid.me", "sli.mg", "eroshare.com", "picsarus.com"};
+    private static final String[] HOSTS = {"gfycat.com", "vid.me", "sli.mg", "eroshare.com", "picsarus.com"};
     /** Sync 23033's post kind for an ordinary link post (SyncTypeHelper.h). */
     static final int LINK_POST = 3;
 
