@@ -67,7 +67,7 @@ lookups opt-in. Switching accounts or profiles clears archive selection and
 paging state (#135). This release also resolves relative discussion links and
 improves fallbacks for unavailable media.
 
-The owner reported an overall phone pass for local v0.7.11-rc.1. The stable
+The owner confirmed both local v0.7.11-rc.1 and stable v0.7.11 on a phone. The stable
 build uses the same runtime code and patch defaults. See
 [phone results](validation-phone-tests.json) for the limits of this check.
 

@@ -5,12 +5,11 @@
       "stable": "v0.7.11",
       "tested_release": "v0.7.11-rc.1 (local build, not published)",
       "build": "Local commit 9ba2743 combined PRs #145 through #152 on stock Sync 23033 with manual-only profile history. All 38 selected patches succeeded. APK signature, original update identity, existing classes and non-code entries were verified.",
-      "overall": "Passed. The owner reported \"Rc looks good\" and authorized stable publication. The checklist covered login and browsing, manual archive and account switching, relative links, Gfycat and RedGifs, inline media and replies, and Analytics and Crashlytics. No individual results were supplied.",
+      "overall": "Passed. The owner reported \"Rc looks good\" and later confirmed the stable v0.7.11 APK on the phone. The checklist covered login and browsing, manual archive and account switching, relative links, Gfycat and RedGifs, inline media and replies, and Analytics and Crashlytics. No individual results were supplied.",
       "promotion": "The runtime source, test suites and default selections match the local candidate. No public candidate was issued.",
       "unverified": [
         "individual outcomes for the six checks",
-        "measurement-host traffic on fresh install and upgrade",
-        "separate phone installation of the stable rebuild"
+        "measurement-host traffic on fresh install and upgrade"
       ]
     },
     {
