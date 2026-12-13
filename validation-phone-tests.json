@@ -2,6 +2,18 @@
   "evidence_type": "tester-reported phone checks in the release handoff; not automated Android testing",
   "releases": [
     {
+      "tested_release": "v0.7.12-rc.2 (local build, not published)",
+      "build": "Local commit 4b568d9 from PR #156 at 752bd9d. All 39 selected patches succeeded and APK verification passed.",
+      "overall": "The owner reported the same result as RC1. The archive error appeared after a few seconds. Manual refresh did not consistently succeed on the first retry. Stable promotion on hold.",
+      "checks": {
+        "1": "Failed. Hidden profile did not load automatically."
+      },
+      "unverified": [
+        "2. Normal profiles were not separately confirmed on RC2.",
+        "3. Scrolling through archived posts."
+      ]
+    },
+    {
       "tested_release": "v0.7.12-rc.1 (local build, not published)",
       "build": "Local commit ba11aae from PR #156 at a7f4de3 on stock Sync 23033. All 39 selected patches succeeded and APK verification passed.",
       "overall": "Failed check 1. Check 2 passed. Stable promotion on hold.",

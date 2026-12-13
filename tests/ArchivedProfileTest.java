@@ -98,11 +98,13 @@ public final class ArchivedProfileTest {
         OkHttpClient.ROUTES.put(ArchivedProfile.HOST, "http://127.0.0.1:" + archive.getAddress().getPort());
         OkHttpClient.ROUTES.put("example.org", "http://127.0.0.1:" + other.getAddress().getPort());
         ArchivedProfile.platform = TOASTS::add;
+        ArchivedProfile.RETRY_DELAY_MS = 20;
         try {
             untouched();
             overview();
             sections();
             restart();
+            droppedConnections();
             recovery();
             failures();
             limits();
@@ -456,6 +458,34 @@ public final class ArchivedProfileTest {
 
     // ---- Failures keep Reddit's answer ----
 
+    private static void droppedConnections() throws Exception {
+        var field = ArchivedProfile.class.getDeclaredField("client");
+        field.setAccessible(true);
+        answer = ARCHIVE;
+        NetworkResponse empty = reddit(HIDDEN);
+        for (IOException failure : List.of(new IOException("unexpected end of stream on " + USER),
+                new java.net.ProtocolException("unexpected end of stream"),
+                new javax.net.ssl.SSLHandshakeException("untrusted " + USER))) {
+            ArchivedProfile.reset();
+            TOASTS.clear();
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            field.set(null, ArchivedProfile.newClient().newBuilder().addInterceptor(chain -> {
+                if (attempts.incrementAndGet() == 1) throw failure;
+                return chain.proceed(chain.request());
+            }).build());
+            NetworkResponse result = ArchivedProfile.response(OVERVIEW, empty);
+            if (failure instanceof javax.net.ssl.SSLException) {
+                check(result == empty && attempts.get() == 1, "TLS failures are terminal");
+                check(!TOASTS.toString().contains(USER), "never expose exception details");
+            } else {
+                equal(3, attempts.get(), "dropped response should recover after " + failure.getClass().getSimpleName());
+                check(result != empty, "one retry followed by comments");
+                equal(List.of(ArchivedProfile.SHOWING), TOASTS, "no premature error");
+            }
+        }
+        ArchivedProfile.reset();
+    }
+
     private static void recovery() {
         ArchivedProfile.reset();
         TOASTS.clear();
@@ -485,12 +515,12 @@ public final class ArchivedProfileTest {
         SEEN.clear();
         TOASTS.clear();
         answer = exchange -> {
-            if (SEEN.size() == 1) json(503, "down").send(exchange);
+            if (SEEN.size() <= 3) json(503, "down").send(exchange);
             else ARCHIVE.send(exchange);
         };
         NetworkResponse page = ArchivedProfile.response(OVERVIEW, empty);
         check(page != empty, "temporary HTTP 503 should recover automatically, requests " + SEEN);
-        equal(3, SEEN.size(), "two post attempts and one comment search");
+        equal(5, SEEN.size(), "four post attempts and one comment search");
         equal(SEEN.get(0).toString(), SEEN.get(1).toString(), "same lookup retried");
         SEEN.clear();
         TOASTS.clear();
@@ -547,7 +577,7 @@ public final class ArchivedProfileTest {
             NetworkResponse empty = reddit(HIDDEN);
             check(ArchivedProfile.response(OVERVIEW, empty) == empty, "Reddit's answer kept for " + row[0]);
             equal(List.of(unreachable), TOASTS, "message for " + row[0]);
-            equal(List.of("HTTP 404", "redirect").contains(row[0]) ? 1 : 3, SEEN.size(), "attempts for " + row[0]);
+            equal(List.of("HTTP 404", "redirect").contains(row[0]) ? 1 : 4, SEEN.size(), "attempts for " + row[0]);
         }
         check(OTHER_HOST.isEmpty(), "redirect targets never requested: " + OTHER_HOST);
 
@@ -586,6 +616,7 @@ public final class ArchivedProfileTest {
             ArchivedProfile.MAX_RESPONSE_BYTES = 4096;
             ArchivedProfile.reset();
             String big = new JSONObject().put("data", new JSONArray().put(new JSONObject(POSTS.get(0).toString()).put("selftext", "x".repeat(5000)))).toString();
+            SEEN.clear();
             answer = json(200, big);
             TOASTS.clear();
             NetworkResponse empty = reddit(HIDDEN);
@@ -596,6 +627,7 @@ public final class ArchivedProfileTest {
             };
             check(ArchivedProfile.response(OVERVIEW, empty) == empty, "oversized (chunked) keeps Reddit's answer");
             equal(2, TOASTS.size(), "oversized answers show the message");
+            equal(2, SEEN.size(), "oversized replies never retried");
             ArchivedProfile.MAX_RESPONSE_BYTES = maxBytes;
 
             ArchivedProfile.READ_TIMEOUT_MS = 400;

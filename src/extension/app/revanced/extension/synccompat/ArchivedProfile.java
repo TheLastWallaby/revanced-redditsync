@@ -80,6 +80,7 @@ public final class ArchivedProfile {
     static int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     static long CONNECT_TIMEOUT_MS = 10_000;
     static long READ_TIMEOUT_MS = 10_000;
+    static long RETRY_DELAY_MS = 500;
     static long CALL_TIMEOUT_MS = 15_000;
 
     enum Section { OVERVIEW, COMMENTS, SUBMITTED }
@@ -461,7 +462,7 @@ public final class ArchivedProfile {
                 .header("Accept", "application/json").header("User-Agent", "sync_for_reddit").build();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2 * CALL_TIMEOUT_MS);
         long delay = 0;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 4; attempt++) {
             if (obsolete(current, owner) || Thread.currentThread().isInterrupted() || delay >= remainingMillis(deadline)) break;
             if (delay > 0) {
                 try {
@@ -473,12 +474,12 @@ public final class ArchivedProfile {
             }
             long remaining = remainingMillis(deadline);
             if (remaining <= 0 || obsolete(current, owner) || Thread.currentThread().isInterrupted()) break;
-            delay = 500L << attempt;
+            delay = RETRY_DELAY_MS << attempt;
             OkHttpClient bounded = client().newBuilder().callTimeout(Math.min(remaining, CALL_TIMEOUT_MS), TimeUnit.MILLISECONDS).build();
             try (Response response = bounded.newCall(request).execute()) {
                 HttpUrl seen = response.request().url();
                 if (!seen.isHttps() || !HOST.equals(seen.host()) || !path.equals(seen.encodedPath()))
-                    throw new IOException("Unexpected archive URL");
+                    break;
                 int code = response.code();
                 if (code == 408 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504) {
                     String retryAfter = response.header("Retry-After");
@@ -489,16 +490,17 @@ public final class ArchivedProfile {
                     }
                     continue;
                 }
-                if (code != 200) throw new IOException("Archive answered HTTP " + code);
+                if (code != 200) break;
                 ResponseBody body = response.body();
                 if (body == null) continue;
                 // The archive can return HTTP 200 with a timeout error instead of a listing.
                 // An empty array is a successful lookup and must never trigger another request.
                 JSONArray data = new JSONObject(read(body)).optJSONArray("data");
                 if (data != null) return data;
-            } catch (java.net.SocketException | java.io.InterruptedIOException | java.net.UnknownHostException
-                    | java.io.EOFException | JSONException transientFailure) {
-                // Retry a dropped connection, a call timeout or a truncated JSON response.
+            } catch (javax.net.ssl.SSLException | OversizedReply terminal) {
+                throw terminal;
+            } catch (IOException | JSONException transientFailure) {
+                // Stock OkHttp can report a dropped stream as plain IOException or ProtocolException.
             }
         }
         throw new IOException("Archive lookup stopped");
@@ -508,13 +510,15 @@ public final class ArchivedProfile {
         return TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
     }
 
+    private static final class OversizedReply extends IOException {}
+
     private static String read(ResponseBody body) throws IOException {
-        if (body.contentLength() > MAX_RESPONSE_BYTES) throw new IOException("Archive answer too large");
+        if (body.contentLength() > MAX_RESPONSE_BYTES) throw new OversizedReply();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         try (InputStream in = body.byteStream()) {
             for (int n; (n = in.read(buffer)) != -1; ) {
-                if (out.size() + n > MAX_RESPONSE_BYTES) throw new IOException("Archive answer too large");
+                if (out.size() + n > MAX_RESPONSE_BYTES) throw new OversizedReply();
                 out.write(buffer, 0, n);
             }
         }

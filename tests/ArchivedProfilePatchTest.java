@@ -495,7 +495,7 @@ public final class ArchivedProfilePatchTest {
         archiveDown = true;
         try {
             manual.parse(PROFILE, 200, HIDDEN);
-            equal(3, ARCHIVE.size(), "explicit request stops after two retries");
+            equal(4, ARCHIVE.size(), "explicit request stops after three retries");
         } finally { archiveDown = false; }
         helper.getMethod("accountChanged", String.class).invoke(null, "other-account");
         ARCHIVE.clear();
