@@ -44,7 +44,7 @@ import org.json.JSONObject;
  * listings are not empty. The profile section sheet ({@code t9.l1}) then offers {@link #SHOW_ARCHIVE}:
  * {@link #archiveRow} names the row and {@link #section} turns the archive on or off for that user and
  * reloads the section shown. While it is on, every Overview, Comments and Submitted answer for that user
- * is replaced by the archive's, whatever Reddit sent. It lasts until it is turned off or Sync restarts.
+ * is replaced by the archive's, whatever Reddit sent. Switching accounts or profiles ends the selection.
  *
  * <p>Pages hold {@link #PAGE} items, newest first (Overview merges posts and comments). Their
  * {@code after} is the last item's fullname, so Sync pages as usual; the item's {@code created_utc}
@@ -103,25 +103,56 @@ public final class ArchivedProfile {
     static Platform platform = new AndroidPlatform();
     private static volatile OkHttpClient client;
 
-    /** created_utc of fullnames served from the archive, for the next page's before. */
-    private static final Map<String, Long> CREATED = Collections.synchronizedMap(new LinkedHashMap<String, Long>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) { return size() > REMEMBERED; }
-    });
-    /**
-     * For a page's last item: the items from its second served up to that page while scrolling, so the
-     * next page neither repeats nor skips items of that second, however often the profile is reloaded.
-     */
-    private static final Map<String, Set<String>> SERVED = Collections.synchronizedMap(new LinkedHashMap<String, Set<String>>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Set<String>> eldest) { return size() > REMEMBERED; }
-    });
-    /** Usernames whose archive message was already shown in this process. */
-    private static final Set<String> ANNOUNCED = Collections.synchronizedSet(new HashSet<String>());
-    /** Usernames whose profile is shown from the archive on request, whatever Reddit answers. */
-    private static final Set<String> ARCHIVED = Collections.synchronizedSet(new HashSet<String>());
-    /** The profile section Sync last loaded for each username, reloaded when the archive is toggled. */
-    private static final Map<String, Section> SHOWN = Collections.synchronizedMap(new LinkedHashMap<String, Section>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Section> eldest) { return size() > REMEMBERED; }
-    });
+    // Replace the whole view on a switch. A late response can only populate its old caches.
+    private static volatile View active;
+    private static String account;
+    private static final Map<Object, View> requests = new java.util.WeakHashMap<>();
+
+    /** Capture the view at construction, before Volley queues the request. */
+    public static synchronized void begin(Object request, String url) {
+        View owner = remember(url);
+        if (owner != null) requests.put(request, owner);
+    }
+
+    private static synchronized View owner(Object request, String url) {
+        View captured = requests.get(request);
+        return captured == null ? remember(url) : captured;
+    }
+
+
+    private static final class View {
+        final String user;
+        final boolean requested;
+        final Section section;
+        final Map<String, Long> created = cache();
+        final Map<String, Set<String>> served = cache();
+
+        View(String user, boolean requested, Section section) {
+            this.user = user;
+            this.requested = requested;
+            this.section = section;
+        }
+
+        private static <T> Map<String, T> cache() {
+            return Collections.synchronizedMap(new LinkedHashMap<String, T>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, T> eldest) {
+                    return size() > REMEMBERED;
+                }
+            });
+        }
+    }
+
+    /** Sync calls this when it assigns the username, including logout. Never pass a token. */
+    public static synchronized void accountChanged(String username) {
+        if (username == null || !username.equalsIgnoreCase(account)) active = null;
+        account = username;
+    }
+
+    private static synchronized View view(String user) {
+        if (active == null || !active.user.equalsIgnoreCase(user))
+            active = new View(user, false, Section.OVERVIEW);
+        return active;
+    }
 
     private ArchivedProfile() {}
 
@@ -143,27 +174,39 @@ public final class ArchivedProfile {
      * archived page when Reddit's profile listing is empty or the archive was asked for. Never throws.
      */
     public static NetworkResponse response(String url, NetworkResponse reddit) {
+        return response(null, url, reddit);
+    }
+
+    private static synchronized void announce(View owner, String message) {
+        // The platform captures active while we hold the account/selection lock.
+        if (owner == active) platform.toast(message);
+    }
+
+    /** Null tells the injected parser to cancel delivery before touching Sync's cursor. */
+    public static NetworkResponse response(Object request, String url, NetworkResponse reddit) {
         try {
-            remember(url);
+            View current = owner(request, url);
             Listing listing = listing(url);
             if (listing == null || reddit == null || reddit.statusCode != 200) return reddit;
-            boolean requested = ARCHIVED.contains(listing.user.toLowerCase(Locale.ROOT));
+            if (current == null || current != active) return null;
+            boolean requested = current.requested;
             if (!requested && !empty(reddit.data)) return reddit;
             byte[] page;
             try {
-                page = page(listing);
+                page = page(listing, current);
+                if (current != active) return null;
             } catch (IOException | RuntimeException unreachable) {
-                platform.toast(listing.after == null ? UNAVAILABLE : NO_MORE);
+                if (current != active) return null;
+                announce(current, listing.after == null ? UNAVAILABLE : NO_MORE);
                 // A later page of a requested archive ends the list rather than go on with Reddit's items.
                 return requested && listing.after != null ? nothing(reddit) : reddit;
             }
             if (page == null) {
                 if (!requested) return reddit;
-                if (listing.after == null) platform.toast(NOTHING);
+                if (listing.after == null) announce(current, NOTHING);
                 return nothing(reddit);
             }
-            if (listing.after == null && ANNOUNCED.add(listing.user.toLowerCase(Locale.ROOT)))
-                platform.toast(SHOWING);
+            announce(current, SHOWING);
             return new NetworkResponse(200, page, false, reddit.networkTimeMs, reddit.allHeaders);
         } catch (Exception | LinkageError failed) {
             return reddit;
@@ -178,22 +221,24 @@ public final class ArchivedProfile {
     }
 
     /** Remembers which profile section Sync loads for a user, from any Reddit profile listing URL. */
-    private static void remember(String url) {
-        if (url == null) return;
+    private static synchronized View remember(String url) {
+        if (url == null) return null;
         try {
             URI parsed = new URI(url);
             String host = parsed.getHost(), path = parsed.getRawPath();
-            if (host == null || path == null) return;
+            if (host == null || path == null) return null;
             host = host.toLowerCase(Locale.ROOT);
-            if (!host.equals("reddit.com") && !host.endsWith(".reddit.com")) return;
+            if (!host.equals("reddit.com") && !host.endsWith(".reddit.com")) return null;
             Matcher profile = ANY_SECTION.matcher(path);
-            if (!profile.matches()) return;
+            if (!profile.matches()) return null;
             Section section = Section.OVERVIEW;
             // Other sections (Upvoted, Saved...) have no archive; Overview is reloaded instead.
             for (Section known : Section.values()) if (known.name().equalsIgnoreCase(profile.group(2))) section = known;
-            SHOWN.put(profile.group(1).toLowerCase(Locale.ROOT), section);
+            View current = view(profile.group(1));
+            if (current.section != section) active = new View(current.user, current.requested, section);
+            return active;
         } catch (URISyntaxException invalid) {
-            // Not a URL the helper reads.
+            return null;
         }
     }
 
@@ -204,7 +249,7 @@ public final class ArchivedProfile {
     public static String archiveRow(String user) {
         try {
             if (user == null || !USER.matcher(user.trim()).matches()) return null;
-            return ARCHIVED.contains(user.trim().toLowerCase(Locale.ROOT)) ? SHOW_REDDIT : SHOW_ARCHIVE;
+            return view(user.trim()).requested ? SHOW_REDDIT : SHOW_ARCHIVE;
         } catch (Exception | LinkageError failed) {
             return null;
         }
@@ -230,21 +275,16 @@ public final class ArchivedProfile {
      * comes back unchanged. The archive row turns the archive on or off for the user and returns the
      * section Sync last loaded for them, so Sync loads it again. Never throws.
      */
-    public static String section(String user, String title) {
+    public static synchronized String section(String user, String title) {
         boolean row = SHOW_ARCHIVE.equals(title) || SHOW_REDDIT.equals(title);
         if (!row) return title;
         try {
             if (user == null || !USER.matcher(user.trim()).matches()) return "Overview";
-            String key = user.trim().toLowerCase(Locale.ROOT);
-            if (SHOW_ARCHIVE.equals(title)) {
-                ARCHIVED.add(key);
-                // The first archived page says again where its items come from.
-                ANNOUNCED.remove(key);
-            } else if (ARCHIVED.remove(key)) {
-                platform.toast(SHOWING_REDDIT);
-            }
-            Section shown = SHOWN.get(key);
-            String name = (shown == null ? Section.OVERVIEW : shown).name();
+            View current = view(user.trim());
+            boolean requested = SHOW_ARCHIVE.equals(title);
+            active = new View(current.user, requested, current.section);
+            if (current.requested && !requested) platform.toast(SHOWING_REDDIT);
+            String name = current.section.name();
             return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
         } catch (Exception | LinkageError failed) {
             return "Overview";
@@ -307,21 +347,23 @@ public final class ArchivedProfile {
      * The archived page as Reddit listing JSON, or null when the archive has nothing for it (no
      * items, or a paging item it cannot date). Unreachable archives and bad answers throw.
      */
-    static byte[] page(Listing listing) throws IOException {
+    private static byte[] page(Listing listing, View current) throws IOException {
         Long boundary = null;
         if (listing.after != null) {
-            boundary = created(listing.after);
+            boundary = created(listing.after, current);
             if (boundary == null) return null;
         }
         Set<String> served = new HashSet<>();
         if (listing.after != null) {
             served.add(listing.after);
-            Set<String> earlier = SERVED.get(listing.after);
+            Set<String> earlier = current.served.get(listing.after);
             if (earlier != null) served.addAll(earlier);
         }
         List<Item> items = new ArrayList<>();
         boolean more = false;
+        if (current != active) return null;
         if (listing.section != Section.COMMENTS) more |= search(POSTS, "t3", listing, boundary, served, items);
+        if (current != active) return null;
         if (listing.section != Section.SUBMITTED) more |= search(COMMENTS, "t1", listing, boundary, served, items);
         Collections.sort(items, (a, b) -> Long.compare(b.created, a.created));
         List<Item> page = new ArrayList<>();
@@ -335,12 +377,12 @@ public final class ArchivedProfile {
         Set<String> tied = new HashSet<>();
         if (boundary != null && last.created == boundary) tied.addAll(served);
         for (Item item : page) if (item.created == last.created) tied.add(item.fullname);
-        SERVED.put(last.fullname, tied);
+        current.served.put(last.fullname, tied);
         try {
             JSONArray children = new JSONArray();
             for (Item item : page) {
                 children.put(new JSONObject().put("kind", item.kind).put("data", item.data));
-                CREATED.put(item.fullname, item.created);
+                current.created.put(item.fullname, item.created);
             }
             JSONObject data = new JSONObject().put("after", more ? page.get(page.size() - 1).fullname : JSONObject.NULL)
                     .put("before", JSONObject.NULL).put("dist", page.size()).put("children", children);
@@ -381,8 +423,8 @@ public final class ArchivedProfile {
     }
 
     /** created_utc of an item an earlier archived page ended with, or null when it is unknown. */
-    static Long created(String fullname) throws IOException {
-        Long known = CREATED.get(fullname);
+    private static Long created(String fullname, View current) throws IOException {
+        Long known = current.created.get(fullname);
         if (known != null) return known;
         Matcher name = FULLNAME.matcher(fullname);
         if (!name.matches()) return null;
@@ -392,7 +434,7 @@ public final class ArchivedProfile {
             JSONObject item = data.optJSONObject(n);
             long created = item == null ? -1 : item.optLong("created_utc", -1);
             if (item != null && name.group(2).equals(item.opt("id")) && created > 0) {
-                CREATED.put(fullname, created);
+                current.created.put(fullname, created);
                 return created;
             }
         }
@@ -464,11 +506,8 @@ public final class ArchivedProfile {
     /** Test hook: forget remembered items and shown messages, and build the client again. */
     static void reset() {
         client = null;
-        CREATED.clear();
-        SERVED.clear();
-        ANNOUNCED.clear();
-        ARCHIVED.clear();
-        SHOWN.clear();
+        active = null;
+        account = null;
     }
 
     static final class AndroidPlatform implements Platform {
@@ -478,7 +517,10 @@ public final class ArchivedProfile {
             android.content.Context context = Utils.getContext();
             if (context == null) return;
             if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
-            main.post(() -> android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show());
+            View owner = active;
+            main.post(() -> {
+                if (owner == active) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show();
+            });
         }
 
         @Override public int icon() {

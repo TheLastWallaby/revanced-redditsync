@@ -2401,7 +2401,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
         val registers = parse.implementation!!.registerCount
         val self = registers - 2
         val response = registers - 1
-        layout(request.superclass == "Lx8/a;" && !AccessFlags.STATIC.isSet(parse.accessFlags) && registers >= 4 && code.isNotEmpty() &&
+        layout(request.superclass == "Lx8/a;" && !AccessFlags.STATIC.isSet(parse.accessFlags) && registers >= 5 && code.isNotEmpty() &&
             code.none { it is BuilderOffsetInstruction && it.target.location.index == 0 } &&
             parse.implementation!!.tryBlocks.none { it.startCodeAddress == 0 } &&
             parse.hasStrings("data", "children", "kind", "after") &&
@@ -2416,7 +2416,7 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
             throw PatchException("Sync lacks $NETWORK->$field. This patch targets Sync build 23033 only.")
         val members = ARCHIVE_MEMBERS.filterKeys { it != NETWORK && it != "Lcom/android/volley/Response;" } +
             (NETWORK to listOf("<init>(I[BZJLjava/util/List;)V")) +
-            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;"))
+            ("Lcom/android/volley/Request;" to listOf("getUrl()Ljava/lang/String;", "cancel()V"))
         for ((type, wanted) in members) {
             val clazz = classes.singleOrNull { it.type == type }
                 ?: throw PatchException("Sync lacks $type. This patch targets Sync build 23033 only.")
@@ -2425,13 +2425,48 @@ val showHiddenSyncProfilesFromArcticShift = bytecodePatch(
                 throw PatchException("Sync lacks $type->$member. This patch targets Sync build 23033 only.")
         }
 
-        // All layouts verified; edit. v0 and v1 hold nothing yet at the method's start.
+        val account = classes.singleOrNull { it.type == ACCOUNT_SINGLETON && it.sourceFile == "AccountSingleton.java" }
+            ?: throw PatchException("Missing Sync account singleton")
+        val change = proxy(account).mutableClass.methods.singleOrNull {
+            it.name == "l" && it.parameterTypes == listOf("Ljava/lang/String;", "Ljava/lang/String;", "Z") &&
+                it.returnType == "V" && !AccessFlags.STATIC.isSet(it.accessFlags)
+        } ?: throw PatchException("Unsupported Sync account switch")
+        val username = change.implementation!!.registerCount - 3
+        val assigned = change.code().indices.singleOrNull { i ->
+            val insn = change.code()[i]
+            insn.opcode == Opcode.IPUT_OBJECT && (insn as ReferenceInstruction).reference.toString() ==
+                "$ACCOUNT_SINGLETON->a:Ljava/lang/String;" && (insn as TwoRegisterInstruction).registerA == username
+        } ?: throw PatchException("Unsupported Sync username assignment")
+        layout(change.hasStrings("username"), "Sync account username")
+        val constructor = request.methods.singleOrNull { it.name == "<init>" }
+            ?: throw PatchException("Unsupported Sync listing constructor")
+        val init = constructor.code().indices.singleOrNull { i ->
+            val insn = constructor.code()[i]
+            insn.opcode == Opcode.INVOKE_DIRECT_RANGE &&
+                (insn as com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction).startRegister == 0 &&
+                insn.methodRef()?.toString() == "Lx8/a;-><init>(Landroid/content/Context;ILjava/lang/String;Lcom/android/volley/Response\$Listener;Lcom/android/volley/Response\$ErrorListener;)V"
+        } ?: throw PatchException("Unsupported Sync listing request initialization")
+        change.addInstructions(assigned + 1,
+            "invoke-static {v$username}, $ARCHIVED_PROFILE->accountChanged(Ljava/lang/String;)V")
+        // After super(), v0 is the initialized request and v3 is its URL.
+        constructor.addInstructions(init + 1,
+            "invoke-static {v0, v3}, $ARCHIVED_PROFILE->begin(Ljava/lang/Object;Ljava/lang/String;)V")
+        // v0 through v2 are free at parser entry.
         parse.addInstructions(0, """
             invoke-virtual/range {v$self .. v$self}, Lcom/android/volley/Request;->getUrl()Ljava/lang/String;
             move-result-object v0
             move-object/from16 v1, v$response
-            invoke-static {v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/String;$NETWORK)$NETWORK
+            move-object/from16 v2, v$self
+            invoke-static {v2, v0, v1}, $ARCHIVED_PROFILE->response(Ljava/lang/Object;Ljava/lang/String;$NETWORK)$NETWORK
             move-result-object v1
+            if-nez v1, :current
+            invoke-virtual {v2}, Lcom/android/volley/Request;->cancel()V
+            new-instance v0, Lcom/android/volley/VolleyError;
+            invoke-direct {v0}, Lcom/android/volley/VolleyError;-><init>()V
+            invoke-static {v0}, Lcom/android/volley/Response;->error(Lcom/android/volley/VolleyError;)Lcom/android/volley/Response;
+            move-result-object v0
+            return-object v0
+            :current
             move-object/from16 v$response, v1
         """.trimIndent())
     }

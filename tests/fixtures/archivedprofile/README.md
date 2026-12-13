@@ -12,3 +12,7 @@ are made up.
 `ArchivedProfilePatchTest` executes them before and after the patch, with Reddit's answers
 supplied by the test and the archive on loopback. Its optional APK argument runs the same checks
 on the real methods of a local stock Sync 23033 APK without making or signing an APK.
+
+The account model assigns a synthetic username. The listing constructor passes
+the request URL to its parent. Together they exercise switching accounts
+between request construction and parsing without contacting the archive.
