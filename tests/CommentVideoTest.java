@@ -112,7 +112,14 @@ public final class CommentVideoTest {
             }
         }
         /** Runs inline; the app posts to Sync's main thread. */
-        @Override public void post(Runnable runnable) { runnable.run(); }
+        boolean delay;
+        final List<Runnable> queued = new CopyOnWriteArrayList<>();
+        Object recycled;
+        public boolean owns(Object view, Object span) { return view != recycled; }
+        @Override public void post(Runnable runnable) {
+            if (delay) queued.add(runnable);
+            else runnable.run();
+        }
         final List<Object> invalidated = new CopyOnWriteArrayList<>();
         @Override public void invalidate(Object view) { invalidated.add(view); }
         final List<Object> relaidOut = new CopyOnWriteArrayList<>();

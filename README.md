@@ -12,6 +12,16 @@ official ReVanced Sync patches are included.
 This is a community bundle, not an official ReVanced release. Only the free
 Sync build above is supported; Pro/dev packages and other versions are not.
 
+## Unreleased comment media fallback (#140)
+
+If Sync cannot draw an inline preview, **Open media** marks the original
+link in the same space. Tapping it follows Sync's existing link action.
+The label adds no retries or network requests. If the original is also
+unavailable, the comment text and replies remain usable. Queued video
+posters check that the row still contains their span before resizing it.
+This applies with either inline comment media or comment video previews
+enabled. Android layout and scrolling still need phone verification.
+
 ## Quick start (ReVanced Manager)
 
 You need an Android phone with [ReVanced Manager](https://revanced.app/) and

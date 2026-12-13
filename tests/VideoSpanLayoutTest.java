@@ -105,6 +105,16 @@ public final class VideoSpanLayoutTest {
             CommentVideo.reload("race12345");
             check(race.loads == loads, "finished span is released after one final update");
 
+            Span stale = new Span(row);
+            platform.delay = true;
+            CommentVideo.track(stale, link, 600, 600);
+            check(!platform.queued.isEmpty(), "ready poster queued for the UI thread");
+            platform.recycled = row;
+            platform.delay = false;
+            for (Runnable callback : platform.queued) callback.run();
+            check(stale.loads == 0 && stale.width == 600 && stale.height == 600,
+                    "queued poster cannot resize or load into a recycled row");
+            platform.recycled = null;
             check(!CommentVideo.generate("missing123"), "unavailable video generation fails safely");
             Span failed = new Span(row);
             CommentVideo.track(failed, "https://v.redd.it/missing123", 600, 600);
