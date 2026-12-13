@@ -106,6 +106,7 @@ public final class ArchivedProfileTest {
             failures();
             limits();
             onDemand();
+            switches();
         } finally {
             archive.stop(0);
             other.stop(0);
@@ -336,6 +337,41 @@ public final class ArchivedProfileTest {
         return all;
     }
 
+    private static void switches() throws Exception {
+        ArchivedProfile.reset();
+        ArchivedProfile.accountChanged("syntheticA");
+        ArchivedProfile.section(USER, ArchivedProfile.SHOW_ARCHIVE);
+        ArchivedProfile.accountChanged("syntheticA");
+        equal(ArchivedProfile.SHOW_REDDIT, ArchivedProfile.archiveRow(USER), "same account retains selection");
+        ArchivedProfile.accountChanged("syntheticB");
+        equal(ArchivedProfile.SHOW_ARCHIVE, ArchivedProfile.archiveRow(USER), "new account has no selection");
+        ArchivedProfile.accountChanged("syntheticA");
+        equal(ArchivedProfile.SHOW_ARCHIVE, ArchivedProfile.archiveRow(USER), "switching back starts fresh");
+
+        for (boolean account : List.of(true, false)) {
+            ArchivedProfile.section(USER, ArchivedProfile.SHOW_ARCHIVE);
+            TOASTS.clear();
+            SEEN.clear();
+            var started = new java.util.concurrent.CountDownLatch(1);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            answer = exchange -> {
+                started.countDown();
+                release.await();
+                ARCHIVE.send(exchange);
+            };
+            var result = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+                    ArchivedProfile.response(OVERVIEW, reddit(VISIBLE)));
+            try {
+                check(started.await(3, java.util.concurrent.TimeUnit.SECONDS), "archive request started");
+                if (account) ArchivedProfile.accountChanged("syntheticB");
+                else ArchivedProfile.response(OVERVIEW.replace(USER, "Different"), reddit(VISIBLE));
+            } finally { release.countDown(); }
+            check(result.get() == null, "cancel obsolete results");
+            equal(1, SEEN.size(), "obsolete request never starts the second search");
+            check(TOASTS.isEmpty(), "no stale attribution");
+        }
+        answer = ARCHIVE;
+    }
     private static void overview() {
         answer = ARCHIVE;
         ArchivedProfile.reset();
@@ -343,13 +379,12 @@ public final class ArchivedProfileTest {
         List<String> all = pages("Overview", ArchivedProfile.Section.OVERVIEW);
         equal(VALID, new HashSet<>(all), "every valid post and comment, once");
         equal(80, all.size(), "80 items over the pages");
-        equal(List.of(ArchivedProfile.SHOWING), TOASTS,
-                "message once, on the first page");
+        equal(java.util.Collections.nCopies(4, ArchivedProfile.SHOWING), TOASTS, "all four pages attributed");
 
         TOASTS.clear();
         // Scrolling the same profile again (a reload) skips nothing from a second split by a page.
         equal(all, pages("overview", ArchivedProfile.Section.OVERVIEW), "a second scroll serves the same items");
-        check(TOASTS.isEmpty(), "message only once per profile: " + TOASTS);
+        equal(java.util.Collections.nCopies(4, ArchivedProfile.SHOWING), TOASTS, "reload attributed");
     }
 
     private static void sections() {
@@ -401,7 +436,7 @@ public final class ArchivedProfileTest {
         for (int n = 0; n < next.length(); n++)
             nextNames.add(next.getJSONObject(n).getString("kind") + "_" + next.getJSONObject(n).getJSONObject("data").getString("id"));
         check(nextNames.contains("t1_cc"), "comment 12, from the same second as post 12, is on the next page: " + nextNames);
-        check(TOASTS.isEmpty(), "no message on a later page: " + TOASTS);
+        equal(List.of(ArchivedProfile.SHOWING), TOASTS, "restarted later page attributed");
         check(!firstNames.isEmpty(), "first page had items");
 
         // A t3 paging item and an item the archive does not have.
@@ -584,12 +619,12 @@ public final class ArchivedProfileTest {
         // On: every page of the three sections comes from the archive, though Reddit had items.
         List<String> all = pages("Overview", ArchivedProfile.Section.OVERVIEW, VISIBLE);
         equal(VALID, new HashSet<>(all), "on: every archived post and comment, including ones Reddit hides");
-        equal(List.of(ArchivedProfile.SHOWING), TOASTS, "the message again after turning it on, once");
+        equal(java.util.Collections.nCopies(4, ArchivedProfile.SHOWING), TOASTS, "all manual pages attributed");
         TOASTS.clear();
         equal(40, pages("Comments", ArchivedProfile.Section.COMMENTS, VISIBLE).size(), "on: archived comments");
         equal(40, pages("Submitted", ArchivedProfile.Section.SUBMITTED, VISIBLE).size(), "on: archived posts");
         equal(80, pages("Overview", ArchivedProfile.Section.OVERVIEW, HIDDEN).size(), "on: an empty answer too");
-        check(TOASTS.isEmpty(), "message once per turning on: " + TOASTS);
+        equal(java.util.Collections.nCopies(8, ArchivedProfile.SHOWING), TOASTS, "each section attributed");
 
         // Left alone while on: other users, other sections, errors.
         SEEN.clear();
@@ -611,8 +646,10 @@ public final class ArchivedProfileTest {
         TOASTS.clear();
         none = ArchivedProfile.response("https://oauth.reddit.com/user/nobody/overview.json?sort=new&after=t3_zzzz&limit=25", reddit(VISIBLE));
         equal(0, listing(none).getJSONArray("children").length(), "an undatable later page ends the list");
-        check(TOASTS.isEmpty(), "no message on a later page: " + TOASTS);
+        check(TOASTS.isEmpty(), "no attribution for an empty later page");
 
+        equal(ArchivedProfile.SHOW_ARCHIVE, ArchivedProfile.archiveRow(USER), "another profile reset selection");
+        ArchivedProfile.section(USER, ArchivedProfile.SHOW_ARCHIVE);
         // On, but the archive is down: the first page keeps Reddit's answer, a later page ends the list.
         String after = listing(ArchivedProfile.response(OVERVIEW, reddit(VISIBLE))).getString("after");
         answer = json(503, "down");
@@ -630,7 +667,7 @@ public final class ArchivedProfileTest {
         TOASTS.clear();
         ArchivedProfile.response("https://oauth.reddit.com/user/" + USER + "/comments.json?sort=new", reddit(VISIBLE));
         equal("Comments", ArchivedProfile.section(USER, ArchivedProfile.SHOW_REDDIT), "turned off: Comments reloaded");
-        equal(List.of(ArchivedProfile.SHOWING_REDDIT), TOASTS, "says Reddit's profile is back");
+        equal(List.of(ArchivedProfile.SHOWING, ArchivedProfile.SHOWING_REDDIT), TOASTS, "archive then Reddit");
         equal(ArchivedProfile.SHOW_ARCHIVE, ArchivedProfile.archiveRow(USER), "row offers the archive again");
         TOASTS.clear();
         ArchivedProfile.section(USER, ArchivedProfile.SHOW_REDDIT);
